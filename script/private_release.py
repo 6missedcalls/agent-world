@@ -1,5 +1,8 @@
 """Prepare a signed manifest for all three desktops on the owner Mac. Publication has a separate gate."""
 import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone, timedelta
+import http.client
 import hashlib
 import io
 import json
@@ -13,6 +16,7 @@ import sys
 import tempfile
 import time
 import zipfile
+from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_mac as mac
@@ -367,6 +371,57 @@ def verify_release(record, expected, files, draft):
     require(len(record["assets"]) == len(files) and actual == files, "Release asset inventory or digest changed.")
 
 
+def validate_asset_url(url):
+    # Accept only temporary read access to this repository's release storage.
+    parsed = urlsplit(url)
+    query = parse_qs(parsed.query)
+    require(parsed.scheme == "https" and parsed.netloc == "release-assets.githubusercontent.com"
+            and not parsed.fragment and not any(ord(c) <= 32 or c in '"\\' for c in url)
+            and re.fullmatch(rf"/github-production-release-asset/{PUBLIC_ID}/[a-f0-9-]+", parsed.path)
+            and query.get("sp") == ["r"] and query.get("spr") == ["https"]
+            and query.get("sr") == ["b"] and query.get("sig") and len(query.get("se", [])) == 1,
+            "Expected a read-only GitHub release asset link.")
+    expiry = datetime.fromisoformat(query["se"][0].replace("Z", "+00:00"))
+    require(timedelta(minutes=5) < expiry - datetime.now(timezone.utc) <= timedelta(hours=2),
+            "GitHub returned a link outside the allowed review window.")
+    return url
+
+
+def draft_links(assets):
+    # The owner credential is used only for api.github.com. Do not follow the
+    # redirect, pass the credential on the command line or send it to Actions.
+    auth = gh("auth", "token", "--hostname", "github.com").decode().strip()
+    links = {}
+    for asset in assets:
+        ident = int(asset["id"])
+        conn = http.client.HTTPSConnection("api.github.com", timeout=30)
+        try:
+            conn.request("GET", f"/repos/{REPO}/releases/assets/{ident}", headers={
+                "Accept": "application/octet-stream", "User-Agent": "agent-world-release",
+                "Authorization": "Bearer " + auth})
+            response = conn.getresponse()
+            require(response.status == 302, "No short-lived GitHub redirect for this draft asset.")
+            links[str(ident)] = validate_asset_url(response.getheader("Location") or "")
+        finally:
+            conn.close()
+    return links
+
+
+@contextmanager
+def draft_access(record, files):
+    # Never give the runner a token that can create, edit or publish releases.
+    env = "macos-signing"
+    name = "AW_DRAFT_" + files["SHA256SUMS"][7:].upper()
+    require(re.fullmatch("AW_DRAFT_[0-9A-F]{64}", name), "Expected the signed manifest digest.")
+    data = json.dumps(draft_links(record["assets"]), separators=(",", ":")).encode()
+    require(len(data) < 48 * 1024, "Review links exceed the environment limit.")
+    gh("secret", "set", name, "--env", env, "--repo", REPO, data=data)
+    try:
+        yield
+    finally:
+        api(f"environments/{env}/secrets/{name}", "DELETE")
+
+
 def approve_draft(record, version, sha, files, workflow):
     # Only the owner Mac publishes. GitHub verifies the exact staged bytes and records provenance.
     inputs = dict(version=version, manifest=files["SHA256SUMS"][7:],
@@ -420,7 +475,8 @@ def publish(folder, version, run, files):
     gh("release", "upload", tag, "--repo", "github.com/" + REPO, *[folder/name for name in sorted(files)])
     draft = api(endpoint)
     verify_release(draft, expected, files, True)
-    approve_draft(draft, version, sha, files, active[PUBLIC_WORKFLOW])
+    with draft_access(draft, files):
+        approve_draft(draft, version, sha, files, active[PUBLIC_WORKFLOW])
     require(controls(True) == active, "Release workflows changed.")
     checks(api(f"actions/runs/{run['id']}"), sha, active[DESKTOP], True)
     require(local_commit(version) == sha, "Local checkout changed during review.")

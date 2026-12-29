@@ -131,12 +131,14 @@ These are server-side controls. Committing a workflow or an owner file alone doe
 | Environment | Configuration |
 | --- | --- |
 | `release-policy` | No stored secrets. The workflow checks public branch rules. The owner Mac checks administrative settings, reviewer lists, required checks and immutable releases before signing, before staging the draft and again before publication. |
-| `macos-signing` | Owner approval gate for locally signed artifacts. No Apple or Sparkle credentials. The job needs only read access to the staged draft assets. |
+| `macos-signing` | Owner approval gate for locally signed artifacts. The Mac stores temporary, read-only GitHub download links for just this draft in a manifest-specific environment secret. It removes the secret after review, including on failure. After an interrupted run remove the matching `AW_DRAFT_` secret. No Apple, Sparkle or GitHub account credentials are sent. The job needs only read access to the staged draft assets. |
 | `release` | No stored token. After owner approval the job can attest verified files. All workflows have read-only contents access. |
 
 Never paste credentials into an issue, a command transcript or a PR. Base64 is an encoding. Treat encoded values as secrets. Check GitHub settings again before approving deployment. The automated preflight checks a subset and can become stale during a run.
 
 ## Public distribution
+
+Push the reviewed commit to the owner-protected `release-candidate` branch first. After all four checks pass, fast-forward `main` to that same commit. Only the fresh run on `main` can upload installers or supply release inputs.[^ci]
 
 Only after the separate public repository has passed the review above, `./release 0.0.1 --publish` stages a draft there. Enable the reviewed owner-only policy with `push`, `workflow_dispatch` and `workflow_call` and the three locked workflows. Approve the signing review and release in GitHub as the owner. The protected workflow reads the staged files, verifies the signed manifest and Mac installer, then attests the exact artifacts. It never receives signing keys or release write permission. The owner Mac rechecks the draft, commit and build before marking the release stable and checking the immutable tag and latest release. Test draft asset access and the complete approval path before relying on this flow.[^private][^release][^sign]
 

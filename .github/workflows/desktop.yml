@@ -1,7 +1,7 @@
 name: Desktop integration
 on:
   push:
-    branches: [main]
+    branches: [main, release-candidate]
   workflow_call:
   workflow_dispatch:
 
@@ -11,10 +11,10 @@ permissions:
 jobs:
   knowledge:
     # Check both identities. Re-runs keep the original actor's privileges.
-    if: &owner_main >-
+    if: &owner_build >-
       github.repository_owner_id == '75198764' &&
       github.actor_id == '75198764' && github.triggering_actor == '6missedcalls' &&
-      github.ref == 'refs/heads/main' &&
+      (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/release-candidate' && !github.event.repository.private && github.ref_protected)) &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
       ((github.repository == '6missedcalls/agent-world-private' && github.repository_id == '1498447939' && github.event.repository.private) ||
        (github.repository == '6missedcalls/agent-world' && github.repository_id == '1516337599' && !github.event.repository.private && github.ref_protected))
@@ -58,7 +58,7 @@ jobs:
       - run: python script/check_knowledge.py
 
   desktop:
-    if: *owner_main
+    if: *owner_build
     name: desktop (${{ matrix.os }})
     env:
       AGENT_WORLD_ASSET_URL: ${{ vars.AGENT_WORLD_ASSET_URL }}

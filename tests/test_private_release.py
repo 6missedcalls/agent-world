@@ -321,7 +321,29 @@ class OwnerRelease(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         ship.verify_release(record, {}, {asset["name"]: asset["digest"]}, True)
 
-    def test_public_draft_rechecked_after_review(self):
+    def test_review_link_restrictions_and_secret_cleanup(self):
+        from datetime import datetime, timedelta, timezone
+        until = (datetime.now(timezone.utc)+timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        url = (f"https://release-assets.githubusercontent.com/github-production-release-asset/{ship.PUBLIC_ID}/abc"
+               f"?sp=r&spr=https&sr=b&sig=test&se={until}")
+        self.assertEqual(ship.validate_asset_url(url), url)
+        for bad in (url.replace("sp=r","sp=rw"), url.replace("https:", "http:"),
+                    url.replace(".com/", ".com.invalid/"), url.replace(str(ship.PUBLIC_ID), "42"),
+                    url.replace(until, "2020-01-01T00:00:00Z"),url + '\n'):
+            with self.assertRaises(ValueError):
+                ship.validate_asset_url(bad)
+        self.api.side_effect = None
+        files = {"SHA256SUMS": "sha256:" + "a"*64}
+        with patch.object(ship,"draft_links",return_value={"1":url}), patch.object(ship,"gh") as cli:
+            with self.assertRaisesRegex(ValueError, "rejected"):
+                with ship.draft_access({"assets":[]},files):
+                    raise ValueError("rejected")
+            self.assertNotIn(url, str(cli.call_args.args))
+            self.assertEqual(json.loads(cli.call_args.kwargs["data"]), {"1":url})
+            self.api.assert_called_once_with("environments/macos-signing/secrets/AW_DRAFT_"+"A"*64, "DELETE")
+
+    @patch.object(ship, "draft_access")
+    def test_public_draft_rechecked_after_review(self, transfer):
         repo = dict(REPO, id=ship.PUBLIC_ID, private=False, full_name=ship.REPO)
         run = dict(RUN, repository=repo, head_repository=repo)
         files = {"AgentWorld.dmg": "sha256:ok"}

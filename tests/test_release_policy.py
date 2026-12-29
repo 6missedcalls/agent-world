@@ -102,24 +102,25 @@ class PolicyTests(unittest.TestCase):
                         self.assertFalse({"run-id", "github-token", "pattern", "repository"} & args.keys())
                         self.assertTrue("artifact-ids" in args or "name" in args)
 
-    def test_every_job_requires_the_owner_on_main(self):
+    def test_only_desktop_checks_can_run_on_the_protected_candidate_branch(self):
         for name in ("desktop", "release", "sign-macos"):
             for key, job in workflow(name)["jobs"].items():
                 with self.subTest(workflow=name, job=key):
                     gate = job["if"]
                     terms = {term.strip() for term in gate.split("&&")}
                     self.assertTrue({"github.repository_owner_id == '75198764'",
-                                     "github.actor_id == '75198764'", "github.triggering_actor == '6missedcalls'",
-                                     "github.ref == 'refs/heads/main'"} <= terms)
+                                     "github.actor_id == '75198764'", "github.triggering_actor == '6missedcalls'"} <= terms)
                     if name == "desktop":
                         self.assertIn(f"github.repository == '{REPO}-private' && github.repository_id == '1498447939'", gate)
                         self.assertIn(f"github.repository == '{REPO}' && github.repository_id == '1516337599'", gate)
                         self.assertIn("(github.event_name == 'push' || github.event_name == 'workflow_dispatch')", terms)
                         self.assertIn("github.repository_id == '1498447939' && github.event.repository.private", gate)
                         self.assertIn("github.repository_id == '1516337599' && !github.event.repository.private && github.ref_protected", gate)
-                        self.assertEqual(gate.count("||"), 2)
+                        self.assertEqual(gate.count("||"), 3)
+                        self.assertIn("(github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/release-candidate' && !github.event.repository.private && github.ref_protected))", gate)
                     else:
                         self.assertIn(f"github.repository == '{REPO}'", terms)
+                        self.assertIn("github.ref == 'refs/heads/main'", terms)
                         self.assertNotIn("||", gate)
                         self.assertTrue({"github.event_name == 'workflow_dispatch'", "github.run_attempt == 1",
                                          "!github.event.repository.private", "github.ref_protected",
@@ -146,7 +147,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_desktop_jobs_are_read_only(self):
         data = workflow("desktop")
-        self.assertEqual(data["on"]["push"], {"branches": ["main"]})
+        self.assertEqual(data["on"]["push"], {"branches": ["main", "release-candidate"]})
         self.assertEqual(data["permissions"], {"contents": "read"})
         self.assertNotIn("secrets.", str(data))
         for job in data["jobs"].values():
@@ -166,6 +167,7 @@ class PolicyTests(unittest.TestCase):
         uploads = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
         assets = next(step for step in steps if "Read the private staging copy" in step.get("name", ""))
         self.assertNotIn("runner.os", assets["if"])
+        self.assertTrue(all("github.ref == 'refs/heads/main'" in step["if"] for step in uploads))
         windows, candidate, private = uploads
         installer = next(s for s in steps if "test_windows_install.ps1" in s.get("run", ""))
         self.assertLess(steps.index(installer), steps.index(windows))
@@ -220,7 +222,12 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(job["permissions"]["contents"], "read")
             for name in ("windows-signing", "gh release", "codesign --sign"):
                 self.assertNotIn(name, str(job))
-            if job is not jobs["policy"]:
+            if job is sign:
+                self.assertEqual(str(job).count("secrets["), 1)
+                self.assertIn("AW_DRAFT_{0}", sign["steps"][0]["env"]["DRAFT_LINKS"])
+                self.assertNotIn("GH_TOKEN", str(job))
+            else:
+                self.assertNotIn("secrets[", str(job))
                 self.assertNotIn("secrets.", str(job))
         steps = str(jobs["verify-mac"]["steps"])
         self.assertLess(steps.index("owner.verify_bundle"), steps.index("sh script/quick-install.sh"))
@@ -241,10 +248,18 @@ class PolicyTests(unittest.TestCase):
         ids = {name: i for i, name in enumerate(files, 1)}
         env = dict(ASSETS=json.dumps(ids), MANIFEST=owner.digest(files["SHA256SUMS"]), GITHUB_SHA=SHA,
                    GITHUB_REPOSITORY=REPO, VERSION="0.0.1")
-        def download(args, stdout, check):
-            self.assertTrue(check)
-            name = list(files)[int(args[2].split("/")[-1]) - 1]
-            stdout.write(files[name])
+        host = "https://release-assets.githubusercontent.com/github-production-release-asset/1516337599/"
+        links = {str(i): f"{host}{i}?sp=r" for i in ids.values()}
+        env["DRAFT_LINKS"] = json.dumps(links)
+        def download(args, stdout, input, stderr):
+            self.assertEqual(args[:2], ["curl", "-qfs"])
+            self.assertNotIn("-L", args)
+            self.assertNotIn(host, str(args))
+            self.assertNotIn("DRAFT_LINKS", os.environ)
+            url = input.decode().strip().split('"')[1]
+            ident = next(key for key, value in links.items() if value == url)
+            stdout.write(files[list(files)[int(ident)-1]])
+            return subprocess.CompletedProcess(args, 0)
         def verify(**changes):
             with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, dict(env, **changes)), \
                     patch.object(subprocess, "run", side_effect=download):
@@ -255,6 +270,12 @@ class PolicyTests(unittest.TestCase):
                 finally:
                     os.chdir(cwd)
         verify()
+        for invalid in ("http://example.org", host+"1?sp=rw", host+'1?sp=r\noutput="oops"',
+                        host.replace("1516337599", "3")+"1?sp=r", host.replace(".com", ".com.example")+"1?sp=r"):
+            with self.assertRaises(SystemExit):
+                verify(DRAFT_LINKS=json.dumps({**links, "1":invalid}))
+        with self.assertRaises(SystemExit):
+            verify(DRAFT_LINKS="{}")
         for changes in (dict(MANIFEST="a"*64), dict(GITHUB_SHA="b"*40), dict(VERSION="../out"),
                         dict(ASSETS="{}"), dict(ASSETS=json.dumps({**ids, "../out": 33})),
                         dict(ASSETS=json.dumps({**ids, "AgentWorld.dmg": "shell"}))):
