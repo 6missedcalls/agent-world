@@ -101,7 +101,9 @@ def owner_rules():
     protected = [api(f"rulesets/{int(s['id'])}") for s in sets
                  if s["enforcement"] == "active" and s["target"] in ("branch", "tag")]
     owner = [{"actor_type": "User", "actor_id": OWNER, "bypass_mode": "always"}]
-    for target, ref, rule in (("branch", "refs/heads/main", "update"), ("tag", "~ALL", "creation")):
+    for target, ref, rule in (("branch", "refs/heads/main", "update"),
+                              ("branch", "refs/heads/release-candidate", "update"),
+                              ("tag", "~ALL", "creation")):
         require(any(s["target"] == target and s["enforcement"] == "active"
                     and s["conditions"] == {"ref_name": {"include": [ref], "exclude": []}}
                     and s.get("bypass_actors") == owner and rule in {r["type"] for r in s["rules"]}
@@ -188,9 +190,10 @@ def unused(tag):
 
 
 def check_run(run, sha, workflow=WORKFLOW, public=False):
+    branches = {"main", "release-candidate"} if public else {"main"}
     require(run["workflow_id"] == workflow and run["path"] == DESKTOP and
             run["repository"]["id"] == run["head_repository"]["id"] == (PUBLIC_ID if public else REPO_ID) and
-            run["repository"]["private"] is (not public) and run["head_branch"] == "main" and run["head_sha"] == sha and
+            run["repository"]["private"] is (not public) and run["head_branch"] in branches and run["head_sha"] == sha and
             run["actor"]["id"] == run["triggering_actor"]["id"] == OWNER and
             run["event"] in {"push", "workflow_dispatch"} and run["run_attempt"] == 1,
             "Expected an original owner-run desktop build of this exact commit.")
@@ -211,9 +214,12 @@ def checks(run, sha, workflow=WORKFLOW, public=False):
 
 def build_run(sha, dry, workflow=WORKFLOW, public=False):
     deadline = time.monotonic() + 3600
+    # access() already bound sha to main. Public builds normally come from
+    # the protected candidate push. A manual main build can replace expired files.
+    branch = "" if public else "branch=main&"
     previous = waiting = None
     while time.monotonic() < deadline:
-        runs = api(f"actions/workflows/{workflow}/runs?branch=main&head_sha={sha}&per_page=1")["workflow_runs"]
+        runs = api(f"actions/workflows/{workflow}/runs?{branch}head_sha={sha}&per_page=1")["workflow_runs"]
         run = runs[0] if runs else None
         if run and run["id"] != previous:
             check_run(run, sha, workflow, public)
@@ -254,7 +260,8 @@ def collect(folder, run, artifacts, version):
         artifact = candidates[0]
         origin = artifact["workflow_run"]
         require(origin["repository_id"] == origin["head_repository_id"] == run["repository"]["id"] and
-                origin["id"] == run["id"] and origin["head_sha"] == run["head_sha"] and not artifact["expired"]
+                origin["id"] == run["id"] and origin["head_sha"] == run["head_sha"]
+                and origin["head_branch"] == run["head_branch"] and not artifact["expired"]
                 and 0 < artifact["size_in_bytes"] <= MAX, "Wrong artifact origin, expiry or size.")
         data = gh("api", "--hostname", "github.com", f"repos/{API_REPO}/actions/artifacts/{int(artifact['id'])}/zip")
         require(len(data) == artifact["size_in_bytes"] and "sha256:" + digest(data) == artifact["digest"],

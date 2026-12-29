@@ -148,7 +148,7 @@ class PolicyTests(unittest.TestCase):
 
     def test_desktop_jobs_are_read_only(self):
         data = workflow("desktop")
-        self.assertEqual(data["on"]["push"], {"branches": ["main", "release-candidate"]})
+        self.assertEqual(data["on"]["push"], {"branches": ["release-candidate"]})
         self.assertEqual(data["permissions"], {"contents": "read"})
         self.assertNotIn("secrets.", str(data))
         for job in data["jobs"].values():
@@ -158,7 +158,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual({v["os"]: v["target"] for v in job["strategy"]["matrix"]["include"]}, TARGETS)
         for step in job["steps"]:
             if step.get("uses", "").startswith("actions/upload-artifact@"):
-                self.assertIn("github.ref == 'refs/heads/main'", step["if"])
+                self.assertIn("github.ref == 'refs/heads/release-candidate'", job["if"])
                 self.assertNotIn("pull_request", step["if"])
             if step.get("with", {}).get("repository") == "microsoft/vcpkg":
                 self.assertEqual(step["with"]["ref"], json.loads((ROOT / "vcpkg.json").read_text())["builtin-baseline"])
@@ -168,8 +168,12 @@ class PolicyTests(unittest.TestCase):
         uploads = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
         assets = next(step for step in steps if "Read the private staging copy" in step.get("name", ""))
         self.assertNotIn("runner.os", assets["if"])
-        self.assertTrue(all("github.ref == 'refs/heads/main'" in step["if"] for step in uploads))
         windows, candidate, private = uploads
+        # The job enforces the protected ref. A second main-only filter here
+        # used to discard both installers and force a duplicate desktop build.
+        self.assertEqual(windows["if"], "runner.os == 'Windows' && github.run_attempt == 1")
+        self.assertEqual(candidate["if"], "runner.os == 'Linux' && github.run_attempt == 1")
+        self.assertIn("github.ref == 'refs/heads/main'", private["if"])
         installer = next(s for s in steps if "test_windows_install.ps1" in s.get("run", ""))
         self.assertLess(steps.index(installer), steps.index(windows))
         self.assertIn("NotSigned", installer["run"])

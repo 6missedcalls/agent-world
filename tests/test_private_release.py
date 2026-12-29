@@ -73,7 +73,8 @@ class OwnerRelease(unittest.TestCase):
         settings = {}
         sets = []
         settings["rulesets?includes_parents=false&per_page=100"] = sets
-        for number, target, ref, rule in ((1, "branch", "refs/heads/main", "update"), (2, "tag", "~ALL", "creation")):
+        for number, target, ref, rule in ((1, "branch", "refs/heads/main", "update"), (2, "tag", "~ALL", "creation"),
+                                          (3, "branch", "refs/heads/release-candidate", "update")):
             sets.append(dict(id=number, target=target, enforcement="active"))
             settings[f"rulesets/{number}"] = dict(sets[-1], conditions={"ref_name": {"include": [ref], "exclude": []}},
                                                  bypass_actors=[dict(actor_type="User", actor_id=75198764, bypass_mode="always")],
@@ -81,6 +82,7 @@ class OwnerRelease(unittest.TestCase):
         self.api.side_effect = settings.__getitem__
         ship.owner_rules()
         for path, bad in (
+            (("rulesets/3", "bypass_actors", 0, "actor_id"), 123),
             (("rulesets/1", "bypass_actors", 0, "actor_id"), 123),
             (("rulesets/1", "bypass_actors", 0, "actor_type"), "Integration"),
             (("rulesets/1", "conditions", "ref_name", "exclude"), ["refs/heads/main"]),
@@ -127,6 +129,27 @@ class OwnerRelease(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ship.checks(RUN, SHA)
 
+    def test_promoted_candidate_uses_one_verified_build_without_dispatch(self):
+        repo = dict(REPO, id=ship.PUBLIC_ID, private=False)
+        run = dict(RUN, repository=repo, head_repository=repo, head_branch="release-candidate", workflow_id=42)
+        jobs = [dict(name=name, labels=[label], runner_group_name="GitHub Actions", head_sha=SHA,
+                     run_id=123, run_attempt=1, status="completed", conclusion="success")
+                for name, label in ship.CHECKS.items()]
+        files = [dict(name=name, expired=False) for name in (ship.WINDOWS, ship.LINUX)]
+        self.api.side_effect = [{"workflow_runs": [run]}, {"total_count": 4, "jobs": jobs},
+                                {"total_count": 2, "artifacts": files}]
+        self.assertEqual(ship.build_run(SHA, False, 42, True), (run, files))
+        self.assertEqual(self.api.call_args_list[0].args,
+                         (f"actions/workflows/42/runs?head_sha={SHA}&per_page=1",))
+        self.assertTrue(all(len(c.args) == 1 for c in self.api.call_args_list))
+        for bad in [dict(head_branch="other"), dict(head_sha="b"*40), dict(run_attempt=2),
+                    dict(head_repository=REPO), dict(actor={"id": 3}), dict(event="pull_request")]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ship.check_run(dict(run, **bad), SHA, 42, True)
+        with self.assertRaises(ValueError):
+            ship.check_run(dict(RUN, head_branch="release-candidate"), SHA)
+        ship.check_run(dict(run, head_branch="main", event="workflow_dispatch"), SHA, 42, True)
+
     def test_no_dispatch_on_dry_run(self):
         self.api.side_effect = [{"workflow_runs": []}]
         with self.assertRaisesRegex(ValueError, "No current build"):
@@ -152,7 +175,7 @@ class OwnerRelease(unittest.TestCase):
         source = {assets: b"art", prefix+"/CMakeLists.txt": b"reviewed"}
         files = {assets: b"art", prefix+"-source.zip": archive(source), ship.mac.dist.DEB: b"!<arch>\nfixture",
                  prefix+"-linux-x64.zip": archive({"agent-world/VERSION": (VERSION+"\n").encode()})}
-        origin = dict(id=123, head_sha=SHA, repository_id=ship.REPO_ID, head_repository_id=ship.REPO_ID)
+        origin = dict(id=123, head_sha=SHA, head_branch="main", repository_id=ship.REPO_ID, head_repository_id=ship.REPO_ID)
 
         installer = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0"
         win_files = {ship.mac.dist.EXE: installer}
@@ -180,6 +203,7 @@ class OwnerRelease(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, ship.WINDOWS):
                     collect(windows_count=count)
             for changed in (dict(digest="sha256:wrong"), dict(expired=True),
+                            dict(workflow_run=dict(origin, head_branch="other")),
                             dict(workflow_run=dict(origin, id=999)), dict(workflow_run=dict(origin, head_sha="f"*40))):
                 with self.subTest(windows=changed), self.assertRaises(ValueError):
                     collect(windows_fields=changed)

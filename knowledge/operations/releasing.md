@@ -138,7 +138,7 @@ Never paste credentials into an issue, a command transcript or a PR. Base64 is a
 
 ## Public distribution
 
-Push the reviewed commit to the owner-protected `release-candidate` branch first. After all four checks pass, fast-forward `main` to that same commit. Only the fresh run on `main` can upload installers or supply release inputs.[^ci]
+Push the reviewed commit to the owner-protected `release-candidate` branch first. After all four checks pass, fast-forward `main` to that same commit. The candidate run retains the tested Windows and Linux packages and source for seven days. The fast-forward reuses its checks without starting another desktop build. The owner Mac verifies the exact commit, original build, jobs, artifact digests and source before signing. Missing or expired packages can be rebuilt by manual dispatch on `main`.[^ci][^private]
 
 Only after the separate public repository has passed the review above, `./release 0.0.1 --publish` stages a draft there. Enable the reviewed owner-only policy with `push`, `workflow_dispatch` and `workflow_call` and the three locked workflows. Approve the signing review and release in GitHub as the owner. The protected workflow reads the staged files, verifies the signed manifest and Mac installer, then attests the exact artifacts. It never receives signing keys or release write permission. The owner Mac rechecks the draft, commit and build before marking the release stable and checking the immutable tag and latest release. Test draft asset access and the complete approval path before relying on this flow.[^private][^release][^sign]
 
