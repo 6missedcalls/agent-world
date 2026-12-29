@@ -1,0 +1,92 @@
+name: Verify locally signed macOS artifacts
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      assets:
+        required: true
+        type: string
+      manifest:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  sign:
+    if: >-
+      github.repository == '6missedcalls/agent-world' &&
+      github.repository_id == '1516337599' &&
+      github.repository_owner_id == '75198764' &&
+      github.actor_id == '75198764' && github.triggering_actor == '6missedcalls' &&
+      !github.event.repository.private && github.run_attempt == 1 &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.event_name == 'workflow_dispatch' &&
+      github.workflow_ref == '6missedcalls/agent-world/.github/workflows/release.yml@refs/heads/main'
+    runs-on: macos-15
+    environment: macos-signing
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # No checkout, signing keys or candidate execution in this job.
+      - name: Download only the expected draft files and check their digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSETS: ${{ inputs.assets }}
+          MANIFEST: ${{ inputs.manifest }}
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import hashlib, json, os, re, subprocess
+          from pathlib import Path
+          version = os.environ["VERSION"]
+          if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
+              raise SystemExit("Invalid release version")
+          names = {f"agent-world-{version}-{target}.zip" for target in ("linux-x64", "macos-universal", "source")}
+          names |= {"AgentWorld.dmg", "appcast.xml", "AgentWorld-amd64.deb", "AgentWorld-Setup.exe", "quick-install.sh",
+                    "agent-world-assets-v1.zip", "agent-world.rb"}
+          ids = json.loads(os.environ["ASSETS"])
+          if (not isinstance(ids, dict) or set(ids) != names | {"SHA256SUMS", "SHA256SUMS.sig"} or
+                  any(type(i) is not int or i <= 0 for i in ids.values()) or len(set(ids.values())) != len(ids)):
+              raise SystemExit("Wrong draft inventory")
+          folder = Path("signed")
+          folder.mkdir()
+          def fetch(name):
+              endpoint = f"repos/{os.environ['GITHUB_REPOSITORY']}/releases/assets/{ids[name]}"
+              path = folder / name
+              with path.open("xb") as out:
+                  subprocess.run(["gh", "api", endpoint, "-H", "Accept: application/octet-stream"],
+                                 stdout=out, check=True)
+              if not 0 < path.stat().st_size <= 256*1024*1024:
+                  raise SystemExit("Invalid asset size")
+              return path.read_bytes()
+          manifest = fetch("SHA256SUMS")
+          if hashlib.sha256(manifest).hexdigest() != os.environ["MANIFEST"]:
+              raise SystemExit("Wrong manifest")
+          header = f"# {os.environ['GITHUB_REPOSITORY']} v{version} {os.environ['GITHUB_SHA']} Actions run "
+          lines = manifest.decode("ascii").splitlines()
+          if not lines or not re.fullmatch(re.escape(header) + "[1-9][0-9]*", lines[0]):
+              raise SystemExit("Unexpected commit")
+          if lines[1:] != [hashlib.sha256(fetch(n)).hexdigest() + "  " + n for n in sorted(names)]:
+              raise SystemExit("Wrong release digest")
+          fetch("SHA256SUMS.sig")
+          PY
+          xcrun stapler validate signed/AgentWorld.dmg
+          /usr/bin/codesign --verify --strict signed/AgentWorld.dmg
+          /usr/sbin/spctl --assess --type open --context context:primary-signature signed/AgentWorld.dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: owner-signed-${{ github.run_attempt }}
+          path: signed/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3

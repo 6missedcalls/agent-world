@@ -1,0 +1,18 @@
+# Keep executable shebangs usable from a checkout with core.autocrlf enabled.
+/install text eol=lf
+/release text eol=lf
+/script/hooks text eol=lf
+*.sh text eol=lf
+*.command text eol=lf
+
+# Keep the license bytes identical in all three desktop packages.
+/LICENSE text eol=lf
+/assets/OFL.txt text eol=lf
+/third_party/md4c/LICENSE.md text eol=lf
+/third_party/**/NOTICE.txt text eol=lf
+
+# Omit editor-specific configuration from source archives.
+/.codex export-ignore
+
+# Keep the Windows packaging recipe byte-identical to the signing policy pin.
+/script/agent-world.nsi text eol=lf

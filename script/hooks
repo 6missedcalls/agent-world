@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""Install Agent World for the supported providers on this Mac."""
+
+import argparse
+from contextlib import contextmanager, nullcontext
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+
+# Each registration must produce the corresponding event in the shared relay.
+LIFECYCLE = {
+    "SessionStart": "session_start", "UserPromptSubmit": "turn_start",
+    "Stop": "turn_stop", "SessionEnd": "session_end",
+    "SubagentStart": "subagent_start", "SubagentStop": "subagent_stop",
+}
+PROVIDERS = {
+    "codex": ((0, 169, 0), {**LIFECYCLE, "Interrupt": "turn_interrupted"}, "CODEX_HOME", ".codex", "hooks.json"),
+    "claude": ((2, 1, 326), {**LIFECYCLE, "StopFailure": "turn_failed"}, "CLAUDE_CONFIG_DIR", ".claude", "settings.json"),
+}
+
+
+class HookError(Exception):
+    pass
+
+
+class UnsupportedProvider(HookError):
+    pass
+
+
+def absolute(path):
+    return Path(os.path.abspath(Path(path).expanduser()))
+
+
+def profile(provider, override):
+    _, _, variable, fallback, filename = PROVIDERS[provider]
+    root = absolute(override or os.environ.get(variable) or Path.home() / fallback)
+    return root / filename
+
+
+def probe(args, env):
+    return subprocess.run(args, env=env, cwd="/", stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, timeout=8, check=False)
+
+
+def check_support(provider, config):
+    floor, _, variable, _, _ = PROVIDERS[provider]
+    cli = shutil.which(provider)
+    if cli is None:
+        raise UnsupportedProvider("CLI unavailable")
+    env = {**os.environ, variable: str(config.parent)}
+
+    try:
+        result = probe([cli, "--version"], env)
+        match = re.search(r"\b(\d+)\.(\d+)\.(\d+)([-+][\w.-]+)?\b", result.stdout)
+        if result.returncode or not match:
+            raise HookError("could not read the CLI version")
+
+        version = tuple(map(int, match.groups()[:3]))
+        qualifier = match.group(4) or ""
+        if version < floor or qualifier.startswith("-"):
+            minimum = ".".join(map(str, floor))
+            raise UnsupportedProvider(f"version {match[0]} is outside the supported stable range ({minimum}+)")
+
+        if provider == "codex":
+            result = probe([cli, "features", "list"], env)
+            if result.returncode:
+                raise HookError("could not read Codex's enabled features")
+            if not re.search(r"^hooks[ \t]+\S+[ \t]+true[ \t]*$", result.stdout, re.MULTILINE):
+                raise UnsupportedProvider("Codex did not report an enabled hooks feature")
+        return match[0]
+    except subprocess.TimeoutExpired:
+        raise HookError("CLI capability check timed out") from None
+
+
+def read_file(path):
+    """Capture bytes and file identity without following a symlink."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None, None
+    except OSError as error:
+        raise HookError(f"could not safely open {path}: {error.strerror}") from None
+
+    with os.fdopen(fd, "rb") as current:
+        info = os.fstat(current.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
+            raise HookError(f"expected a regular, user-owned file at {path}")
+        return current.read(), (info.st_dev, info.st_ino, stat.S_IMODE(info.st_mode))
+
+
+def object_from_pairs(pairs):
+    entries = {}
+    for key, value in pairs:
+        if key in entries:
+            raise ValueError("duplicate key")
+        entries[key] = value
+    return entries
+
+
+def invalid_constant(_):
+    raise ValueError("non-JSON constant")
+
+
+def load_config(path):
+    raw, identity = read_file(path)
+    if raw is None:
+        return {}, raw, identity
+    try:
+        config = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=object_from_pairs,
+                            parse_constant=invalid_constant)
+    except (ValueError, RecursionError):
+        raise HookError(f"{path} must contain valid JSON with unique keys") from None
+    if not isinstance(config, dict):
+        raise HookError(f"{path} must contain a JSON object")
+    if "hooks" in config and not isinstance(config["hooks"], dict):
+        raise HookError(f"{path} has an incompatible hooks value")
+    return config, raw, identity
+
+
+def update_config(config, provider, command, install):
+    hooks = config.get("hooks", {})
+    events = PROVIDERS[provider][1]
+    changed = False
+
+    # Scan all event names during uninstall so older registrations can also be removed.
+    for event in tuple(hooks) if not install else events:
+        groups = hooks.get(event, [])
+        if not isinstance(groups, list):
+            if install:
+                raise HookError(f"{event} has an incompatible hook group value")
+            continue
+
+        updated = []
+        found = False
+        for group in groups:
+            if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+                updated.append(group)
+                continue
+            handlers = []
+            for handler in group["hooks"]:
+                owned = (isinstance(handler, dict) and handler.get("type") == "command" and
+                         handler.get("command") == command)
+                found |= owned
+                if install or not owned:
+                    handlers.append(handler)
+            if len(handlers) == len(group["hooks"]):
+                updated.append(group)
+            elif handlers:
+                updated.append({**group, "hooks": handlers})
+
+        if install and not found:
+            updated.append({"hooks": [{"type": "command", "command": command, "timeout": 1}]})
+            hooks[event] = updated
+            changed = True
+        elif not install and found:
+            if updated:
+                hooks[event] = updated
+            else:
+                del hooks[event]
+            changed = True
+
+    if changed:
+        if hooks:
+            config["hooks"] = hooks
+        else:
+            config.pop("hooks", None)
+    return changed
+
+
+@contextmanager
+def staged_file(path, content, mode):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=".agent-world-", dir=path.parent)
+    temp = Path(temp_name)
+    try:
+        with os.fdopen(fd, "wb") as output:
+            os.fchmod(output.fileno(), mode)
+            output.write(content)
+            output.flush()
+            os.fsync(output.fileno())
+        yield temp
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def promote(temp, path, original):
+    if read_file(path) != original:
+        raise HookError(f"{path} changed during this operation; retry")
+    os.replace(temp, path)
+
+
+def write_atomic(path, content, original, mode):
+    with staged_file(path, content, mode) as temp:
+        promote(temp, path, original)
+
+
+def ensure_state(path):
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise HookError(f"expected a private, user-owned directory at {path}")
+
+
+def runtime_bytes(binary):
+    if binary is not None:
+        binary = absolute(binary)
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            raise HookError("--binary must point to an executable Agent World build")
+        return binary.read_bytes()
+
+    tools = subprocess.run(["/usr/bin/xcode-select", "--print-path"], capture_output=True, timeout=8)
+    if tools.returncode:
+        raise HookError("Apple Command Line Tools are required. Run xcode-select --install and retry.")
+    project = Path(__file__).resolve().parents[1]
+    print("Building Agent World with the macOS developer tools…", flush=True)
+    with tempfile.TemporaryDirectory(prefix="agent-world-build-") as work:
+        target = Path(work) / "agent-world"
+        result = subprocess.run(
+            ["/usr/bin/xcrun", "--sdk", "macosx", "clang++", "-std=c++17", "-O2", "-DNDEBUG",
+             "-fobjc-arc", "-Wall", "-Wextra", "-Wpedantic", "-Isrc", "src/world.cpp", "src/main.cpp", "src/apple/hook_json.mm",
+             "-lsqlite3", "-framework", "Foundation", "-o", target],
+            cwd=project, check=False, timeout=90,
+        )
+        if result.returncode:
+            raise HookError("the native build failed")
+        return target.read_bytes()
+
+
+def verify_relay(candidate, providers):
+    """An exit status of zero is not evidence that a hook delivered its event."""
+    with tempfile.TemporaryDirectory(prefix=".agent-world-smoke-", dir=candidate.parent) as scratch:
+        # Keep even a legacy build's fallback state under this temporary home.
+        env = {**os.environ, "HOME": scratch, "XDG_STATE_HOME": scratch,
+               "CODEX_HOME": scratch, "CLAUDE_CONFIG_DIR": scratch}
+        state = Path(scratch) / "state"
+        deadline = time.monotonic() + 8
+
+        def run(*args, data=b""):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise HookError("relay delivery check timed out")
+            result = subprocess.run([candidate, *args, "--state-dir", state], cwd=scratch, env=env,
+                                    input=data, capture_output=True, check=False, timeout=remaining)
+            if result.returncode:
+                raise HookError("relay failed its isolated delivery check")
+            return result.stdout
+
+        run("init")
+        if not (state / "world.sqlite3").is_file():
+            raise HookError("relay did not initialize the requested state directory")
+        # A separate session per event lets one snapshot prove every delivery.
+        expected = set()
+        for provider in providers:
+            for event, kind in PROVIDERS[provider][1].items():
+                session = f"{Path(scratch).name}-{event}"
+                payload = {"hook_event_name": event, "session_id": session, "cwd": scratch}
+                if event in ("SubagentStart", "SubagentStop"):
+                    payload["agent_id"] = "worker"
+                reply = run("hook", provider, data=json.dumps(payload).encode()).strip()
+                acknowledge = provider == "codex" and event in ("Stop", "SubagentStop")
+                if reply != (b"{}" if acknowledge else b""):
+                    raise HookError(f"relay returned an unexpected response for {provider} {event}")
+                expected.add((provider, session, payload.get("agent_id"), kind))
+        try:
+            snapshot = json.loads(run("snapshot"))
+            delivered = {(a["provider"], a["session_id"], a["agent_id"], a["last_event"])
+                         for a in snapshot["agents"]}
+        except (ValueError, KeyError, TypeError, RecursionError):
+            raise HookError("relay returned an invalid test snapshot") from None
+        if not expected.issubset(delivered):
+            raise HookError("relay did not deliver its test hooks")
+
+
+@contextmanager
+def prepare_runtime(state, wanted, providers):
+    """Keep the active relay available until validation and registration finish."""
+    target = state / "agent-world"
+    original = read_file(target)
+    unchanged = original[1] is not None and original[0] == wanted and original[1][2] == 0o700
+    with (nullcontext(target) if unchanged else staged_file(target, wanted, 0o700)) as candidate:
+        # All profiles share the same executable. A targeted upgrade must
+        # keep working for registrations outside the selected profile.
+        verify_relay(candidate, PROVIDERS if original[0] is not None else providers)
+        result = subprocess.run([candidate, "init", "--state-dir", state], check=False, timeout=8)
+        if result.returncode:
+            raise HookError("could not initialize relay storage")
+        if unchanged:
+            yield None
+        elif original[0] is None:
+            # First install must have a working command before any profile points at it.
+            promote(candidate, target, original)
+            yield None
+        else:
+            yield lambda: promote(candidate, target, original)
+
+
+def check_runtime(state):
+    # Doctor is read-only. Never run a binary from an arbitrary state directory.
+    target = state / "agent-world"
+    _, identity = read_file(target)
+    if identity is None or identity[2] != 0o700 or not os.access(target, os.X_OK):
+        raise HookError("registered relay missing or not private and executable; rerun the installer")
+    print("Agent World: private relay executable present (registration check only)")
+
+
+def manage(args):
+    selected = [args.provider] if args.provider else list(PROVIDERS)
+    state = absolute(args.state_dir)
+    plans = []
+    failed = False
+    available = False
+    registered = False
+    for provider in selected:
+        config_path = profile(provider, getattr(args, f"{provider}_home"))
+        try:
+            version = check_support(provider, config_path) if args.action != "uninstall" else None
+            config, raw, identity = load_config(config_path)
+            if provider == "claude" and args.action != "uninstall" and config.get("disableAllHooks") is True:
+                raise UnsupportedProvider("Claude Code settings disable hooks")
+            command = shlex.join([str(state / "agent-world"), "hook", provider, "--state-dir", str(state)])
+            changed = update_config(config, provider, command, install=args.action != "uninstall")
+            available = True
+            if args.action == "doctor":
+                registered |= not changed
+                status = "ready to install" if changed else "already registered"
+                print(f"{provider} {version}: {status} in {config_path}")
+                continue
+            plans.append((provider, config_path, config, raw, identity, changed))
+        except UnsupportedProvider as error:
+            print(f"{provider}: skipped ({error})", file=sys.stderr)
+            failed |= args.provider is not None
+        except (HookError, OSError, ValueError) as error:
+            print(f"{provider}: {error}", file=sys.stderr)
+            failed = True
+
+    if not available and args.action != "uninstall":
+        print("Agent World: no compatible provider ready for setup", file=sys.stderr)
+        return 1
+    if registered:
+        check_runtime(state)
+    if not plans:
+        return int(failed)
+    if args.action == "uninstall" and not any(plan[-1] for plan in plans):
+        for provider, *_ in plans:
+            print(f"{provider}: no Agent World hooks found")
+        return int(failed)
+
+    ensure_state(state)
+    fd = os.open(state / "installer.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        providers = [provider for provider, *_ in plans]
+        runtime = (prepare_runtime(state, runtime_bytes(args.binary), providers)
+                   if args.action == "install" else nullcontext())
+        with runtime as upgrade:
+            configured = []
+            for provider, path, config, raw, identity, changed in plans:
+                try:
+                    if changed:
+                        serialized = (json.dumps(config, indent=2, ensure_ascii=True, allow_nan=False) + "\n").encode()
+                        write_atomic(path, serialized, (raw, identity), identity[2] if identity else 0o600)
+                        print(f"{provider}: {'registered' if args.action == 'install' else 'removed'} in {path}")
+                    else:
+                        if read_file(path) != (raw, identity):
+                            raise HookError(f"{path} changed during this operation; retry")
+                        status = "already registered" if args.action == "install" else "no Agent World hooks found"
+                        print(f"{provider}: {status}")
+                    configured.append(provider)
+                except (HookError, OSError, ValueError) as error:
+                    print(f"{provider}: {error}", file=sys.stderr)
+                    failed = True
+            if upgrade and not failed:
+                upgrade()
+    if args.action == "install" and configured:
+        print("Start a new session in each configured provider.")
+        if "codex" in configured:
+            print("In Codex, run /hooks and approve the Agent World entries once.")
+        print("Open the live viewer with this command.")
+        print(shlex.join([str(state / "agent-world"), "watch", "--state-dir", str(state)]))
+    return int(failed)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="install", description=__doc__)
+    parser.add_argument("action", nargs="?", default="install",
+                        choices=("doctor", "install", "uninstall"),
+                        help="action to run (default: install)")
+    parser.add_argument("--provider", choices=tuple(PROVIDERS))
+    parser.add_argument("--state-dir", type=Path,
+                        default=Path.home() / "Library" / "Application Support" / "Agent World")
+    parser.add_argument("--codex-home", type=Path)
+    parser.add_argument("--claude-home", type=Path)
+    parser.add_argument("--binary", type=Path, help="use a prebuilt runtime")
+    args = parser.parse_args()
+    os.umask(0o077)
+    try:
+        return manage(args)
+    except (HookError, OSError, subprocess.TimeoutExpired) as error:
+        print(f"Agent World: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

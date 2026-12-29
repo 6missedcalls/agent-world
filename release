@@ -1,0 +1,5 @@
+#!/bin/sh
+# Keep local Python modules, .env files and user site packages out of the launcher.
+set -eu
+cd "$(dirname "$0")"
+exec python3 -IBS script/private_release.py "$@"

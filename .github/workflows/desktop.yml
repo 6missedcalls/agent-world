@@ -1,0 +1,272 @@
+name: Desktop integration
+on:
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  knowledge:
+    # Check both identities. Re-runs keep the original actor's privileges.
+    if: &owner_main >-
+      github.repository_owner_id == '75198764' &&
+      github.actor_id == '75198764' && github.triggering_actor == '6missedcalls' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      ((github.repository == '6missedcalls/agent-world-private' && github.repository_id == '1498447939' && github.event.repository.private) ||
+       (github.repository == '6missedcalls/agent-world' && github.repository_id == '1516337599' && !github.event.repository.private && github.ref_protected))
+    name: Repository hygiene and OKF documentation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan the source tree with a verified Gitleaks 8.30.1 binary
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d "$RUNNER_TEMP/scan.XXXXXXXX")"
+          curl -qfsSL --proto '=https' --proto-redir '=https' --retry 3 \
+            -H 'Accept: application/octet-stream' \
+            https://api.github.com/repos/gitleaks/gitleaks/releases/assets/378332058 -o scanner.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  scanner.tar.gz' | sha256sum -c -
+          tar xzf scanner.tar.gz gitleaks
+          # Do not accept scanner configuration or suppression directives from the checkout.
+          printf '[extend]\nuseDefault = true\n' > trusted.toml
+          ./gitleaks dir --config trusted.toml --redact=100 --no-banner --ignore-gitleaks-allow \
+            --gitleaks-ignore-path "$PWD" "$GITHUB_WORKSPACE"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python tests/test_repository.py
+      - name: Verify installer, packaging and workflow policy
+        run: |
+          test -s tests/test_package_release.py && test -s tests/test_knowledge.py || exit 1
+          test -s tests/test_desktop_assets.py && test -s tests/test_verify_before_release.py || exit 1
+          python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r script/knowledge-ci.txt
+          python -m unittest discover -s tests -p test_desktop_assets.py
+          python tests/test_quick_install.py
+          python -m unittest discover -s tests -p test_package_release.py
+          python -m unittest discover -s tests -p test_verify_before_release.py
+          python tests/test_release_policy.py
+          python -m unittest discover -s tests -p test_private_release.py
+          python -m unittest discover -s tests -p test_distribution.py
+      - run: python -m unittest discover -s tests -p test_knowledge.py
+      - run: python script/check_knowledge.py
+
+  desktop:
+    if: *owner_main
+    name: desktop (${{ matrix.os }})
+    env:
+      AGENT_WORLD_ASSET_URL: ${{ vars.AGENT_WORLD_ASSET_URL }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: linux-x64
+          - os: windows-2022
+            target: windows-x64
+          - os: macos-15
+            target: macos-universal
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      # Private staging only. Read the six previously reviewed inputs as bytes,
+      # then discard the read token before running the project's packer.
+      - name: Read the private staging copy of the desktop assets
+        if: github.event.repository.private && vars.AGENT_WORLD_ASSET_REF && !vars.AGENT_WORLD_ASSET_URL
+        shell: bash
+        env:
+          ASSET_REF: ${{ vars.AGENT_WORLD_ASSET_REF }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python -I - <<'PY'
+          import os, re, subprocess
+          from pathlib import Path
+          ref = os.environ["ASSET_REF"]
+          if not re.fullmatch("[0-9a-f]{40}", ref):
+              raise SystemExit("Expected a complete reviewed asset revision")
+          folder = Path(os.environ["RUNNER_TEMP"]) / "aw-resources"
+          (folder / "icons").mkdir(parents=True)
+          for name in ("Jersey10-Regular.ttf", "OFL.txt", "icons/AgentWorld.icns",
+                       "icons/agent-world.png", "icons/agent-world.ico", "icons/source.png"):
+              endpoint = f"repos/{os.environ['GITHUB_REPOSITORY']}/contents/assets/{name}?ref={ref}"
+              data = subprocess.check_output(["gh", "api", "-H", "Accept: application/vnd.github.raw", endpoint])
+              (folder / name).write_bytes(data)
+          PY
+          unset GH_TOKEN
+          python -IB script/desktop_assets.py --pack "$RUNNER_TEMP/aw-resources" "$RUNNER_TEMP/agent-world-assets-v1.zip"
+          echo "AGENT_WORLD_ASSET_ARCHIVE=$RUNNER_TEMP/agent-world-assets-v1.zip" >> "$GITHUB_ENV"
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libboost-json-dev libsqlite3-dev libuv1-dev libsdl2-dev libcurl4-openssl-dev libssl-dev libgl1-mesa-dev xorg-dev fonts-dejavu-core fonts-dejavu-extra xdg-utils xvfb xauth xdotool
+      - name: Get the reviewed vcpkg toolchain
+        if: runner.os == 'Windows'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: microsoft/vcpkg
+          ref: 9eec002df1cd109f8f104cd966a763daf9751489
+          path: build-vcpkg
+          persist-credentials: false
+      - name: Configure Windows with static dependencies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path build-vcpkg).Path
+          $env:VCPKG_ROOT = $root
+          & "$root/bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S . -B build-ci -A x64 -DAGENT_WORLD_BUILD_WINDOW=ON -DBUILD_TESTING=ON "-DCMAKE_TOOLCHAIN_FILE=$root/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+      - name: Configure universal macOS desktop
+        if: runner.os == 'macOS'
+        run: >-
+          cmake -S . -B build-ci -DCMAKE_BUILD_TYPE=Release -DAGENT_WORLD_BUILD_WINDOW=ON
+          -DBUILD_TESTING=ON '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+      - name: Build and test Sparkle without signing credentials
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S . -B build-sparkle -DCMAKE_BUILD_TYPE=Release -DAGENT_WORLD_BUILD_WINDOW=ON -DAGENT_WORLD_SPARKLE=ON \
+            -DBUILD_TESTING=ON '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+          cmake --build build-sparkle --parallel 3 --target agent-world-window agent-world-sparkle-test
+          ctest --test-dir build-sparkle -R '^agent-world-sparkle(-feed)?$' --no-tests=error --output-on-failure
+          codesign --verify --deep --strict 'build-sparkle/Agent World.app'
+      - name: Configure Linux desktop
+        if: runner.os == 'Linux'
+        run: cmake -S . -B build-ci -DCMAKE_BUILD_TYPE=Release -DAGENT_WORLD_BUILD_WINDOW=ON -DBUILD_TESTING=ON
+      - name: Build game and tests
+        run: cmake --build build-ci --config Release --parallel 3
+      - name: Test desktop setup, chat rendering, hooks, characters, composer and selected backend
+        run: ctest --test-dir build-ci -C Release --output-on-failure --no-tests=error --output-junit tests.xml
+      - name: Require all desktop setup tests and platform checks
+        run: python script/verify_before_release.py --check-report build-ci/tests.xml
+      - name: Require four more clean concurrent hook runs on Windows
+        if: runner.os == 'Windows'
+        run: ctest --test-dir build-ci -C Release -R '^agent-world-integration$' --repeat until-fail:4 --output-on-failure --no-tests=error
+      - name: Stage desktop package
+        run: cmake --install build-ci --config Release --component game --prefix stage
+      - name: Verify staged files and hook runtime
+        run: python tests/test_install.py stage build-ci/desktop-assets
+      - name: Exercise Linux window and explicit sending on X11
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a -s "-screen 0 1440x900x24" python tests/smoke_linux_window.py stage/bin/agent-world-window
+      - name: Check macOS signature, speech support and app icon
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict 'stage/Agent World.app'
+          contents='stage/Agent World.app/Contents'
+          otool -L "$contents/MacOS/Agent World" | grep '/Speech.framework/'
+          cmp LICENSE "$contents/Resources/Licenses/AgentWorld/LICENSE"
+          cmp third_party/raylib/NOTICE.txt "$contents/Resources/Licenses/raylib/NOTICE.txt"
+          cmp third_party/md4c/LICENSE.md "$contents/Resources/Licenses/md4c/LICENSE.md"
+          cmp assets/OFL.txt "$contents/Resources/Licenses/Jersey10/OFL.txt"
+          icon=$(plutil -extract CFBundleIconFile raw "$contents/Info.plist")
+          cmp "build-ci/desktop-assets/icons/AgentWorld.icns" "$contents/Resources/$icon"
+          iconutil -c iconset "$contents/Resources/$icon" -o "$RUNNER_TEMP/AgentWorld.iconset"
+          test -s "$RUNNER_TEMP/AgentWorld.iconset/icon_16x16.png"
+          test -s "$RUNNER_TEMP/AgentWorld.iconset/icon_512x512@2x.png"
+      - name: Validate the staged tree and package the tested binaries
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          version=$(python -c 'from script.package_release import project_version; print(project_version())')
+          python script/package_release.py --target "$TARGET" --version "$version" --stage stage --output dist
+          if [[ "$TARGET" != macos-universal ]]; then
+            archive="dist/agent-world-$version-$TARGET.zip"
+            digest=$(sha256sum "$archive" | cut -d' ' -f1)
+            HOME="$RUNNER_TEMP/installer" LOCALAPPDATA="$RUNNER_TEMP/installer" \
+              sh script/quick-install.sh --version "$version" --archive "$archive" --sha256 "$digest"
+          fi
+      - name: Build the native package from the tested stage
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          version=$(python -c 'from script.package_release import project_version; print(project_version())')
+          python -IB script/distribute.py --target "$TARGET" --stage stage --version "$version" --output dist
+      - name: Verify the per-user Windows installer and removal
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = "dist/AgentWorld-Setup.exe"
+          $digest = (Get-FileHash -LiteralPath $setup).Hash
+          if ((Get-AuthenticodeSignature -LiteralPath $setup).Status -ne 'NotSigned') {
+            throw "Expected an unsigned Windows installer"
+          }
+          ./tests/test_windows_install.ps1 -Installer $setup -Stage stage
+          if ((Get-FileHash -LiteralPath $setup).Hash -ne $digest) {
+            throw "Installer changed during the installation test"
+          }
+      - name: Retain only the tested Windows installer
+        if: runner.os == 'Windows' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-windows-x64-1
+          path: dist/AgentWorld-Setup.exe
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - name: Verify the Debian installation and self-contained source download
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          dpkg-deb --info dist/AgentWorld-amd64.deb
+          sudo apt-get install -y ./dist/AgentWorld-amd64.deb
+          cmp stage/bin/agent-world /usr/lib/agent-world/agent-world
+          cmp stage/bin/agent-world-window /usr/lib/agent-world/agent-world-window
+          agent-world simulate --state-dir "$RUNNER_TEMP/first-world"
+          xvfb-run -a -s "-screen 0 1440x900x24" python tests/smoke_linux_window.py /usr/bin/agent-world-window
+          sudo apt-get remove -y agent-world
+          test ! -e /usr/bin/agent-world
+          test -s "$RUNNER_TEMP/first-world/world.sqlite3"
+          version=$(python -c 'from script.package_release import project_version; print(project_version())')
+          python -IB script/distribute.py --source "$GITHUB_SHA" --version "$version" --output dist
+          clean=$(mktemp -d)
+          unzip -q "dist/agent-world-$version-source.zip" -d "$clean"
+          cd "$clean/agent-world-$version"
+          unset AGENT_WORLD_ASSET_ARCHIVE AGENT_WORLD_ASSET_URL
+          export HOME="$clean/user"
+          mkdir "$HOME"
+          python -IB script/desktop_assets.py "$clean/resources"
+          cmake -S . -B "$clean/cli" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build "$clean/cli" --parallel 3
+          "$clean/cli/agent-world" simulate --state-dir "$clean/state"
+      - name: Save a candidate only from main
+        if: runner.os == 'Linux' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ matrix.target }}-${{ github.run_attempt }}
+          path: |
+            dist/*.zip
+            dist/*.deb
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - name: Keep private test installers separate from signing inputs
+        if: runner.os != 'Windows' && github.event.repository.private && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: private-test-${{ matrix.target }}-${{ github.run_attempt }}
+          path: |
+            dist/AgentWorld.dmg
+            dist/AgentWorld-amd64.deb
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

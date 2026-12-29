@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Agent World
+Comment=Watch and direct coding agents on project islands
+Icon=agent-world
+Exec=agent-world-window
+Terminal=false
+Categories=Development;
+StartupWMClass=Agent World

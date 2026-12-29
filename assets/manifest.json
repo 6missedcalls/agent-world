@@ -1,0 +1,12 @@
+{
+  "archive": "agent-world-assets-v1.zip",
+  "sha256": "33e9f7bd6347a1bcb94a48d25065a1df73f1270aae29e8383e2dc8bbc4569509",
+  "files": {
+    "Jersey10-Regular.ttf": "db9cbd091617048a145d249daa2b815fe7083be6ab66ac26626e21a4e01c3e82",
+    "OFL.txt": "436d5836064cec796c7ddde6fb4faeabdb6f2f17443a24a30d0c38b75d13f922",
+    "icons/AgentWorld.icns": "8563f7f105362fd5372c806d11d357fee4ba4dd95229d7c2dc0c5e0d273dc871",
+    "icons/agent-world.ico": "9e4f746f6aa7d3167c4b28c57e6b92006fad52573472b921fa34f1ddc4f9d47f",
+    "icons/agent-world.png": "6be6bffecd212808db1c078483b87370a7fc40155750007eb1642c7ff4112f46",
+    "icons/source.png": "19b170a1cef729bba6b45e85ac08f72b3522858c8f477ecd918dc30b786dba00"
+  }
+}
