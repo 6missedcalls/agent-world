@@ -35,7 +35,16 @@ Before either source build, [prepare the desktop assets](./setup.md#prepare-the-
 
 ## Linux
 
-The commands below target Ubuntu 24.04 x64 with OpenGL and X11 or XWayland. Use a C++17 compiler, CMake 3.22+ and Python 3.9+. Build and test the desktop target, then stage the `game` component in a fresh directory.[^build][^native]
+Use a C++17 compiler, CMake 3.22+ and Python 3.9+ with OpenGL and X11 or XWayland. The game and relay link the same static library built from the Boost.JSON headers. Both executables can run without a matching system Boost installation.[^build][^native]
+
+On Arch Linux x86-64, install the build dependencies below, then start at the CMake command in the next block.
+
+```sh
+sudo pacman -S --needed base-devel cmake python boost sqlite libuv sdl2-compat curl openssl \
+  libglvnd libx11 libxrandr libxi libxcursor libxinerama ttf-dejavu xdg-utils
+```
+
+On Ubuntu 24.04 x64, install the development packages with APT. Build, test and stage the game in a fresh directory on either distribution.
 
 ```sh
 sudo apt-get update

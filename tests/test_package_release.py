@@ -116,6 +116,8 @@ class ReleasePackageTests(unittest.TestCase):
                 stage = self.stage(target)
                 folder = "Agent World.app/Contents/Resources/Licenses" if target == "macos-universal" else "licenses"
                 libraries = ["raylib"] if target == "macos-universal" else ["raylib", "whisper.cpp"]
+                if target == "linux-x64":
+                    libraries.append("boost")
                 for library in libraries:
                     notice = stage / folder / library / "NOTICE.txt"
                     original = notice.read_bytes()

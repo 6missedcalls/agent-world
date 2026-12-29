@@ -69,7 +69,8 @@ class RepositoryTests(unittest.TestCase):
 
     def test_packaged_licenses_use_consistent_line_endings(self):
         files = ("LICENSE", "assets/OFL.txt", "third_party/md4c/LICENSE.md",
-                 "third_party/raylib/NOTICE.txt", "third_party/whisper.cpp/NOTICE.txt")
+                 "third_party/boost/NOTICE.txt", "third_party/raylib/NOTICE.txt",
+                 "third_party/whisper.cpp/NOTICE.txt")
         for name in files:
             with self.subTest(name=name):
                 self.assertEqual(git("check-attr", "eol", "--", name), f"{name}: eol: lf\n".encode())

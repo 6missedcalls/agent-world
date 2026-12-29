@@ -56,6 +56,7 @@ def layout(target):
             required.update("licenses/vcpkg/" + pkg + "/copyright" for pkg in
                             ("boost-json", "curl", "libuv", "openssl", "sdl2", "sqlite3"))
         else:
+            assets["licenses/boost/NOTICE.txt"] = "third_party/boost/NOTICE.txt"
             assets["share/icons/hicolor/256x256/apps/agent-world.png"] = "assets/icons/agent-world.png"
             assets["share/applications/agent-world-window.desktop"] = "src/portable/agent-world-window.desktop"
     return required | binaries | assets.keys(), binaries, assets

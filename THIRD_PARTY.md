@@ -4,6 +4,7 @@ The [project license](LICENSE) covers Agent World’s own code. The following co
 
 | Component | What ships or builds | Where to find its terms |
 | --- | --- | --- |
+| Boost.JSON | Compiled into the Linux game and hook relay from the build host's headers | [Boost Software License 1.0](third_party/boost/NOTICE.txt) |
 | MD4C | Vendored C parser and entity table with [local changes](third_party/md4c/README.md) | [MIT license](third_party/md4c/LICENSE.md) |
 | Jersey 10 | Display font in the separate desktop pack and installed app | [SIL Open Font License 1.1](assets/OFL.txt) |
 | raylib | Desktop rendering, pinned by the [Apple](cmake/AppleRaylib.cmake) and [portable](cmake/DesktopDependencies.cmake) builds | [Upstream license](https://github.com/raysan5/raylib/blob/6.2/LICENSE) and [bundled component notices](third_party/raylib/NOTICE.txt) |

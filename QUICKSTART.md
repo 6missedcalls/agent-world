@@ -4,7 +4,7 @@
 
 ## Homebrew on macOS and Linux
 
-Use a current version of [Homebrew](https://brew.sh/). On Linux, use an x86-64 desktop with the [runtime packages](#linux-runtime-packages) for Ubuntu 24.04.
+Use a current version of [Homebrew](https://brew.sh/). On Linux, check the [runtime packages and Arch Linux instructions](#linux-runtime-packages) first.
 
 ```sh
 brew install --cask 6missedcalls/tap/agent-world
@@ -23,7 +23,7 @@ Follow the [first launch steps](#open-the-app). To update, finish active work, c
 
 Use Python 3.9+ and the build tools for your desktop listed below. A desktop build also needs the [artwork and font pack](assets/icons/README.md). Use the complete source ZIP or look for `agent-world-assets-v1.zip` under the matching [release assets](https://github.com/6missedcalls/agent-world/releases). The terminal simulator works without the pack.
 
-Place the ZIP and your checkout in the same parent directory. For example, use `~/projects/agent-world-assets-v1.zip` alongside `~/projects/agent-world/`. If you keep the ZIP elsewhere, set `AGENT_WORLD_ASSET_ARCHIVE` to its full path. The complete source download (`agent-world-0.0.1-source.zip`) includes both items in that layout. Extract the outer ZIP only.
+Place the ZIP and your checkout in the same parent directory. For example, use `~/projects/agent-world-assets-v1.zip` alongside `~/projects/agent-world/`. If you keep the ZIP elsewhere, set `AGENT_WORLD_ASSET_ARCHIVE` to its full path. The complete source download (`agent-world-0.0.2-source.zip`) includes both items in that layout. Extract the outer ZIP only.
 
 From the root of a trusted Agent World checkout, run this as your normal user.
 
@@ -39,7 +39,7 @@ The installer builds in a fresh temporary directory, downloads build dependencie
 | Ubuntu 24.04 x64 | [Build dependencies](knowledge/operations/desktop.md#linux) and X11 or XWayland | `./script/build_and_run.sh` |
 | Windows x64 | [Visual Studio, CMake, Python and vcpkg](knowledge/operations/desktop.md#windows). Run the installer in Git Bash with `VCPKG_ROOT` or `VCPKG_INSTALLATION_ROOT` set. | `.\script\build_and_run.ps1` in a Visual Studio developer PowerShell |
 
-Local builds have a separate folder, such as `source-0.0.1`, under the install locations below. On a Mac, the installer checks the local app's ad hoc signature. This build is for your own use. Downloads always use the release checks below. A failed download never triggers a source build.
+Local builds have a separate folder, such as `source-0.0.2`, under the install locations below. On a Mac, the installer checks the local app's ad hoc signature. This build is for your own use. Downloads always use the release checks below. A failed download never triggers a source build.
 
 For a first chat, sign in to Codex or Claude Code, choose **Characters → Add project** and select a disposable folder. Create a character and drag it onto the island. Before choosing **Trust and send**, [review the folder](SECURITY.md#before-sending-agent-work). Sending a prompt can run project hooks and change files. You can also [try the simulator](README.md#try-a-sample-world) without a provider account.
 
@@ -56,11 +56,12 @@ For a Mac without the desktop app, the [terminal installer](knowledge/guide/manu
 
 ## Install a published build
 
-Open [GitHub Releases](https://github.com/6missedcalls/agent-world/releases) and choose a version. Use the steps for the assets listed there. These examples use `0.0.1`. For a source build, use the project’s complete source ZIP, which includes the art pack. GitHub’s automatic source archives contain only tracked files.
+Open [GitHub Releases](https://github.com/6missedcalls/agent-world/releases) and choose a version. Use the steps for the assets listed there. These examples use `0.0.2`. For a source build, use the project’s complete source ZIP, which includes the art pack. GitHub’s automatic source archives contain only tracked files.
 
 | System | Download | Install |
 | --- | --- | --- |
 | macOS 13+ on Apple silicon or Intel | `AgentWorld.dmg` | Open the disk image, drag Agent World to Applications and open the app there. |
+| Arch Linux x64 | `agent-world-0.0.2-linux-x64.zip` | [Check dependencies and launch the game](#linux-runtime-packages). |
 | Windows x64 | `AgentWorld-Setup.exe` | [Verify the unsigned installer](#windows-installer), then open Agent World from Start. |
 | Ubuntu 24.04 x64 | `AgentWorld-amd64.deb` | In the download folder, run `sudo apt install ./AgentWorld-amd64.deb`. Open Agent World from the application menu. |
 
@@ -72,7 +73,7 @@ Check the release version and [signed checksums](knowledge/operations/releasing.
 
 1. Download the installer from the [official release](https://github.com/6missedcalls/agent-world/releases). In PowerShell, run `Get-FileHash .\AgentWorld-Setup.exe -Algorithm SHA256` in the download folder. Compare it with the [verified checksum list](knowledge/operations/releasing.md#verify-the-downloads). Stop if verification fails.
 2. If your device permits installation, run the installer and open **Agent World** from Start. Uninstall it through **Settings → Apps → Installed apps**. Your saved world stays on your machine.
-3. For a source build, download `agent-world-0.0.1-source.zip`, extract it and follow the [Windows build instructions](knowledge/operations/desktop.md#windows).
+3. For a source build, download `agent-world-0.0.2-source.zip`, extract it and follow the [Windows build instructions](knowledge/operations/desktop.md#windows).
 
 ### Mac app updates
 
@@ -92,18 +93,22 @@ For a ZIP install, run `./script/quick-install.sh --update` to install the lates
 
 | Desktop | ZIP asset | Launch after installation |
 | --- | --- | --- |
-| Apple silicon or Intel Mac | `agent-world-0.0.1-macos-universal.zip` | Open `~/Applications/Agent World/0.0.1/Agent World.app` |
-| Ubuntu 24.04 x64 | `agent-world-0.0.1-linux-x64.zip` | Run `~/.local/opt/agent-world/0.0.1/bin/agent-world-window` |
+| Apple silicon or Intel Mac | `agent-world-0.0.2-macos-universal.zip` | Open `~/Applications/Agent World/0.0.2/Agent World.app` |
+| Linux x64 | `agent-world-0.0.2-linux-x64.zip` | Run `~/.local/opt/agent-world/0.0.2/bin/agent-world-window` |
 
 On **macOS**, the installer also checks Developer ID, notarization and Gatekeeper. Keep network access available for these checks. If a check fails, stop and [report the issue](SECURITY.md). Leave the [Mac security settings](https://support.apple.com/en-us/102445) enabled.
 
 ### Linux runtime packages
 
-The Linux Homebrew and ZIP builds target **Ubuntu 24.04 x64** with OpenGL and X11 or XWayland. If runtime packages are missing, install them through the system package manager.
+**Arch Linux x86-64** users can use the Linux ZIP from 0.0.2 onward. Extract the complete archive, then run `./agent-world/bin/agent-world-window` from the directory you extracted it into. The desktop needs OpenGL and X11 or XWayland. The game and relay now include Boost.JSON. If 0.0.1 reports a missing `libboost_json.so.1.83.0`, upgrade Agent World and keep your system Boost packages up to date.
+
+On Arch, the ZIP uses `sdl2-compat`, `sqlite`, `libuv`, `curl`, OpenSSL 3 (`libcrypto.so.3`), `libglvnd`, `libx11`, `libxrandr`, `libxi`, `libxcursor`, `libxinerama`, `ttf-dejavu` and `xdg-utils`. Use your existing graphics driver.
+
+On **Ubuntu 24.04 x64**, install the `.deb` with APT or use the following runtime packages for the ZIP and Homebrew builds.
 
 ```sh
 sudo apt-get update
-sudo apt-get install ca-certificates libboost-json1.83.0 libsqlite3-0 libuv1t64 libsdl2-2.0-0 \
+sudo apt-get install ca-certificates libsqlite3-0 libuv1t64 libsdl2-2.0-0 \
   libcurl4t64 libssl3t64 libgl1 libx11-6 libxrandr2 libxi6 libxcursor1 libxinerama1 \
   fonts-dejavu-core fonts-dejavu-extra xdg-utils
 ```
@@ -113,11 +118,11 @@ sudo apt-get install ca-certificates libboost-json1.83.0 libsqlite3-0 libuv1t64 
 From a trusted copy of this guide on macOS or Linux, run the following in a **new, empty directory**. This downloads the standalone installer and verifies its provenance before starting it. The installer verifies the ZIP separately. [Release notes can be edited](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases), so avoid pasting commands or trusting digests from the notes alone.
 
 ```sh
-gh release download v0.0.1 --repo github.com/6missedcalls/agent-world --pattern quick-install.sh &&
+gh release download v0.0.2 --repo github.com/6missedcalls/agent-world --pattern quick-install.sh &&
 gh attestation verify ./quick-install.sh --hostname github.com --repo 6missedcalls/agent-world \
   --signer-workflow 6missedcalls/agent-world/.github/workflows/release.yml \
   --source-ref refs/heads/main --deny-self-hosted-runners &&
-sh ./quick-install.sh --version 0.0.1
+sh ./quick-install.sh --version 0.0.2
 ```
 
 To use an existing ZIP with a trusted copy of the installer, append `--archive /path/to/file.zip`. To verify a ZIP without GitHub CLI, pass `--sha256` followed by the **exact ZIP digest** from a separately trusted source. This replaces the GitHub attestation check for the ZIP. An unverified checksum beside an untrusted download offers no protection against replacement of both files.

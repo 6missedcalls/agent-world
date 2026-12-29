@@ -12,7 +12,7 @@ import zipfile
 from script import private_release as ship
 
 SHA = "a" * 40
-VERSION = "0.0.1"
+VERSION = ship.mac.dist.release.project_version()
 USER = {"id": ship.OWNER}
 REPO = {"id": ship.REPO_ID, "owner": USER, "full_name": ship.PRIVATE_REPO, "private": True,
         "default_branch": "main", "permissions": {"admin": True}}

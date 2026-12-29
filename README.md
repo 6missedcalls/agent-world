@@ -44,6 +44,7 @@ To install manually, choose your platform under **Assets** on [GitHub Releases](
 | --- | --- | --- |
 | **macOS 13+** · Apple silicon and Intel | `AgentWorld.dmg` | Open the disk image and drag **Agent World** into Applications. |
 | **Ubuntu 24.04** · x64 | `AgentWorld-amd64.deb` | From the download folder, run `sudo apt install ./AgentWorld-amd64.deb`. |
+| **Arch Linux** · x64 | `agent-world-0.0.2-linux-x64.zip` | [Extract the ZIP and launch the game](QUICKSTART.md#linux-runtime-packages). |
 | **Windows** · x64 | `AgentWorld-Setup.exe` | [Verify the unsigned installer](QUICKSTART.md#windows-installer) or [build from source](knowledge/operations/desktop.md#windows). |
 
 All three installers include the artwork and local hook relay. See the [install guide](QUICKSTART.md) for Homebrew, verified ZIP installs and updates. [Verify a download](knowledge/operations/releasing.md#verify-the-downloads) before opening it.
@@ -105,7 +106,7 @@ The installer prints the launch command and leaves your provider settings alone.
 
 ## Try a sample world
 
-The simulator works without a provider account or changes to your hook settings. On macOS or Linux, start in the repository root with CMake 3.20+, a C++17 compiler, SQLite and Python 3.9+. Linux also needs Boost.JSON 1.75+.
+The simulator works without a provider account or changes to your hook settings. On macOS or Linux, start in the repository root with CMake 3.20+, a C++17 compiler, SQLite and Python 3.9+. Linux builds need Boost.JSON 1.75+ headers at compile time. The resulting binaries run without a system Boost installation.
 
 ```sh
 cmake -S . -B build-cli -DCMAKE_BUILD_TYPE=Release

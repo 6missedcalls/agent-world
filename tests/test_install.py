@@ -96,3 +96,6 @@ with tempfile.TemporaryDirectory() as scratch:
         for binary in (window, cli):
             linked = subprocess.check_output(["ldd", binary], text=True)
             assert "not found" not in linked, linked
+            # The builder has Boost installed, which can hide an accidental
+            # dependency on its exact SONAME until the ZIP reaches another distro.
+            assert not re.search(r"(?m)^\s*libboost_\S+\.so\b", linked), (binary, linked)

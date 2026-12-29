@@ -11,7 +11,7 @@ else()
     set(uv_target PkgConfig::LIBUV)
 endif()
 target_sources(agent-world-characters PRIVATE src/portable/character_data.cpp src/portable/provider.cpp)
-target_link_libraries(agent-world-characters PRIVATE Boost::json ${uv_target})
+target_link_libraries(agent-world-characters PRIVATE agent-world-json ${uv_target})
 
 # SDL's static-only vcpkg triplet may export only the suffixed target.
 find_package(SDL2 CONFIG REQUIRED)
