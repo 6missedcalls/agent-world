@@ -411,15 +411,35 @@ def draft_links(assets):
 def draft_access(record, files):
     # Never give the runner a token that can create, edit or publish releases.
     env = "macos-signing"
-    name = "AW_DRAFT_" + files["SHA256SUMS"][7:].upper()
-    require(re.fullmatch("AW_DRAFT_[0-9A-F]{64}", name), "Expected the signed manifest digest.")
-    data = json.dumps(draft_links(record["assets"]), separators=(",", ":")).encode()
+    name = "AW_DRAFT_LINKS"
+    require(re.fullmatch("sha256:[0-9a-f]{64}", files["SHA256SUMS"]), "Expected the signed manifest digest.")
+    require(api(f"environments/{env}/secrets")["total_count"] == 0,
+            "Review existing signing environment secrets before staging another draft.")
+    links = draft_links(record["assets"])
+    data = json.dumps(links, separators=(",", ":")).encode()
     require(len(data) < 48 * 1024, "Review links exceed the environment limit.")
     gh("secret", "set", name, "--env", env, "--repo", REPO, data=data)
     try:
         yield
     finally:
         api(f"environments/{env}/secrets/{name}", "DELETE")
+
+
+def review_run(review):
+    # A newly dispatched run can briefly be invisible. Retry its read only.
+    for attempt in range(6):
+        try:
+            return api(f"actions/runs/{review}")
+        except subprocess.CalledProcessError as error:
+            if attempt == 5 or not error.output:
+                raise
+            try:
+                response = json.loads(error.output)
+            except ValueError:
+                raise error from None
+            if not isinstance(response, dict) or str(response.get("status")) != "404":
+                raise
+            time.sleep(3)
 
 
 def approve_draft(record, version, sha, files, workflow):
@@ -431,7 +451,7 @@ def approve_draft(record, version, sha, files, workflow):
     print(f"Waiting for protected review https://github.com/{REPO}/actions/runs/{review}", flush=True)
     deadline = time.monotonic() + 7200
     while time.monotonic() < deadline:
-        run = api(f"actions/runs/{review}")
+        run = review_run(review)
         require(run["id"] == review and run["workflow_id"] == workflow and run["path"] == PUBLIC_WORKFLOW
                 and run["event"] == "workflow_dispatch" and run["head_branch"] == "main" and run["head_sha"] == sha
                 and run["actor"]["id"] == run["triggering_actor"]["id"] == OWNER and run["run_attempt"] == 1

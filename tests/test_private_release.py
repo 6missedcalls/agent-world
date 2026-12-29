@@ -310,6 +310,23 @@ class OwnerRelease(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify()
 
+    @patch.object(ship.time, "sleep")
+    def test_review_lookup_retries_only_transient_not_found(self, sleep):
+        failure = ship.subprocess.CalledProcessError
+        missing = failure(1, "gh", output=b'{"status":"404"}')
+        self.api.side_effect = [missing, RUN]
+        self.assertEqual(ship.review_run(123), RUN)
+        sleep.assert_called_once_with(3)
+        self.assertEqual([call.args for call in self.api.call_args_list], [("actions/runs/123",)] * 2)
+        for body in (b'{"status":403}', b"unexpected", None):
+            self.api.side_effect = [failure(1, "gh", output=body)]
+            with self.assertRaises(failure):
+                ship.review_run(123)
+        self.api.side_effect = [missing] * 6
+        with self.assertRaises(failure):
+            ship.review_run(123)
+        self.assertEqual(sleep.call_count, 6)
+
     def test_only_owner_uploaded_files_are_accepted(self):
         asset = dict(name="AgentWorld-Setup.exe", digest="sha256:ok", state="uploaded")
         for uploader in (None, {"id": 42}, USER):
@@ -333,6 +350,7 @@ class OwnerRelease(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ship.validate_asset_url(bad)
         self.api.side_effect = None
+        self.api.return_value = {"total_count": 0}
         files = {"SHA256SUMS": "sha256:" + "a"*64}
         with patch.object(ship,"draft_links",return_value={"1":url}), patch.object(ship,"gh") as cli:
             with self.assertRaisesRegex(ValueError, "rejected"):
@@ -340,7 +358,14 @@ class OwnerRelease(unittest.TestCase):
                     raise ValueError("rejected")
             self.assertNotIn(url, str(cli.call_args.args))
             self.assertEqual(json.loads(cli.call_args.kwargs["data"]), {"1":url})
-            self.api.assert_called_once_with("environments/macos-signing/secrets/AW_DRAFT_"+"A"*64, "DELETE")
+            self.assertEqual(cli.call_args.args[:3], ("secret", "set", "AW_DRAFT_LINKS"))
+            self.api.assert_called_with("environments/macos-signing/secrets/AW_DRAFT_LINKS", "DELETE")
+            self.api.return_value = {"total_count": 1}
+            cli.reset_mock()
+            with self.assertRaisesRegex(ValueError, "existing signing"):
+                with ship.draft_access({"assets":[]}, files):
+                    self.fail("overwrote an existing handoff")
+            cli.assert_not_called()
 
     @patch.object(ship, "draft_access")
     def test_public_draft_rechecked_after_review(self, transfer):

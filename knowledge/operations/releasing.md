@@ -131,7 +131,7 @@ These are server-side controls. Committing a workflow or an owner file alone doe
 | Environment | Configuration |
 | --- | --- |
 | `release-policy` | No stored secrets. The workflow checks public branch rules. The owner Mac checks administrative settings, reviewer lists, required checks and immutable releases before signing, before staging the draft and again before publication. |
-| `macos-signing` | Owner approval gate for locally signed artifacts. The Mac stores temporary, read-only GitHub download links for just this draft in a manifest-specific environment secret. It removes the secret after review, including on failure. After an interrupted run remove the matching `AW_DRAFT_` secret. No Apple, Sparkle or GitHub account credentials are sent. The job needs only read access to the staged draft assets. |
+| `macos-signing` | Owner approval gate for locally signed artifacts. The Mac stores temporary, read-only GitHub download links for just this draft in `AW_DRAFT_LINKS`. The release workflow passes only this environment secret to the verifier, which checks the exact asset IDs and manifest digest. The Mac removes it after review, including on failure. If interrupted, confirm the review has ended before clearing that secret. No Apple, Sparkle or GitHub account credentials are sent. The job needs only read access to the staged draft assets. |
 | `release` | No stored token. After owner approval the job can attest verified files. All workflows have read-only contents access. |
 
 Never paste credentials into an issue, a command transcript or a PR. Base64 is an encoding. Treat encoded values as secrets. Check GitHub settings again before approving deployment. The automated preflight checks a subset and can become stale during a run.

@@ -78,7 +78,8 @@ class PolicyTests(unittest.TestCase):
             data = workflow(name)
             self.assertEqual(set(data["on"]), events)
             for job in data["jobs"].values():
-                self.assertNotIn("secrets", job)
+                if job.get("uses") != "./.github/workflows/sign-macos.yml":
+                    self.assertNotIn("secrets", job)
                 if "uses" in job:
                     self.assertIn(job["uses"], {"./.github/workflows/desktop.yml", "./.github/workflows/sign-macos.yml"})
                     continue
@@ -200,6 +201,17 @@ class PolicyTests(unittest.TestCase):
             self.assertNotIn("if", steps[i])
             self.assertNotIn("continue-on-error", steps[i])
 
+    def test_draft_links_are_explicitly_passed_across_the_workflow_boundary(self):
+        caller = workflow("release")["jobs"]["sign"]
+        callee = workflow("sign-macos")
+        name = "AW_DRAFT_LINKS"
+        reference = "${{ secrets.AW_DRAFT_LINKS }}"
+        self.assertEqual(caller["secrets"], {name: reference})
+        self.assertEqual(callee["on"]["workflow_call"]["secrets"], {name: {"required": "true"}})
+        signer = callee["jobs"]["sign"]
+        self.assertEqual(signer["environment"], "macos-signing")
+        self.assertEqual(signer["steps"][0]["env"]["DRAFT_LINKS"], reference)
+
     def test_only_the_owner_mac_can_publish(self):
         jobs = workflow("release")["jobs"]
         self.assertEqual(set(jobs), {"policy", "sign", "verify-mac", "provenance"})
@@ -222,12 +234,11 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(job["permissions"]["contents"], "read")
             for name in ("windows-signing", "gh release", "codesign --sign"):
                 self.assertNotIn(name, str(job))
-            if job is sign:
-                self.assertEqual(str(job).count("secrets["), 1)
-                self.assertIn("AW_DRAFT_{0}", sign["steps"][0]["env"]["DRAFT_LINKS"])
+            self.assertNotIn("secrets[", str(job))
+            if job is sign or job is jobs["sign"]:
+                self.assertEqual(str(job).count("secrets."), 1)
                 self.assertNotIn("GH_TOKEN", str(job))
             else:
-                self.assertNotIn("secrets[", str(job))
                 self.assertNotIn("secrets.", str(job))
         steps = str(jobs["verify-mac"]["steps"])
         self.assertLess(steps.index("owner.verify_bundle"), steps.index("sh script/quick-install.sh"))

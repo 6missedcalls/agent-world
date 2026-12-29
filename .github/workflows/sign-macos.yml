@@ -2,6 +2,9 @@ name: Verify locally signed macOS artifacts
 
 on:
   workflow_call:
+    secrets:
+      AW_DRAFT_LINKS:
+        required: true
     inputs:
       version:
         required: true
@@ -40,7 +43,7 @@ jobs:
       # No checkout, signing keys or candidate execution in this job.
       - name: Download only the expected draft files and check their digests
         env:
-          DRAFT_LINKS: ${{ secrets[format('AW_DRAFT_{0}', inputs.manifest)] }}
+          DRAFT_LINKS: ${{ secrets.AW_DRAFT_LINKS }}
           ASSETS: ${{ inputs.assets }}
           MANIFEST: ${{ inputs.manifest }}
         run: |

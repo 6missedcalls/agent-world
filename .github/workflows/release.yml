@@ -75,6 +75,9 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/sign-macos.yml
+    # Pass only the named, environment-scoped handoff. Never inherit secrets.
+    secrets:
+      AW_DRAFT_LINKS: ${{ secrets.AW_DRAFT_LINKS }}
     with:
       version: ${{ inputs.version }}
       assets: ${{ inputs.assets }}
