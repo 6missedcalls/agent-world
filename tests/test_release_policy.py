@@ -146,6 +146,15 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(pin["owner_id"], 44036562)
             self.assertRegex(pin["ref"], r"^v\d+\.\d+\.\d+$")
 
+    def test_hygiene_passes_before_any_desktop_build(self):
+        jobs = workflow("desktop")["jobs"]
+        self.assertEqual(jobs["desktop"]["needs"], "knowledge")
+        scan = next(step["run"] for step in jobs["knowledge"]["steps"] if "Gitleaks" in step.get("name", ""))
+        self.assertNotIn("api.github.com", scan)
+        self.assertIn("github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz", scan)
+        self.assertLess(scan.index("sha256sum -c -"), scan.index("tar xzf"))
+        self.assertIn("551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb", scan)
+
     def test_desktop_jobs_are_read_only(self):
         data = workflow("desktop")
         self.assertEqual(data["on"]["push"], {"branches": ["release-candidate"]})
