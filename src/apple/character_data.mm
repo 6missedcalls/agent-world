@@ -21,7 +21,8 @@ std::string value(id item) {
 
 NSDictionary* appearance(Appearance look) {
     return @{@"hat":@(look.hat), @"shell":@(look.shell), @"trim":@(look.trim),
-             @"face":@(look.face), @"outfit":@(look.outfit)};
+             @"face":@(look.face), @"outfit":@(look.outfit),
+             @"walk":@(look.walk), @"idle":@(look.idle), @"finish":@(look.finish)};
 }
 
 Appearance appearance(NSDictionary* fields) {
@@ -30,8 +31,13 @@ Appearance appearance(NSDictionary* fields) {
         id part = fields[key];
         if (![part isKindOfClass:NSNumber.class] || [part doubleValue] != [part intValue]) return {-1};
     }
+    for (NSString* key in @[@"walk", @"idle", @"finish"]) {
+        id part = fields[key];
+        if (part && (![part isKindOfClass:NSNumber.class] || [part doubleValue] != [part intValue])) return {-1};
+    }
     return {[fields[@"hat"] intValue], [fields[@"shell"] intValue], [fields[@"trim"] intValue],
-            [fields[@"face"] intValue], [fields[@"outfit"] intValue]};
+            [fields[@"face"] intValue], [fields[@"outfit"] intValue],
+            [fields[@"walk"] intValue], [fields[@"idle"] intValue], [fields[@"finish"] intValue]};
 }
 
 CharacterState decode(NSDictionary* root, bool live) {

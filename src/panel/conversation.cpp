@@ -330,8 +330,9 @@ void CharacterPanel::input_conversation(Rectangle body, Rectangle panel, Vector2
         name_ = character.name;
         leader_ = character.orchestrator;
         notice_.clear();
+        reset_wardrobe();
         roll();
-        looks_[0] = character.appearance;
+        saved_look_ = looks_[0] = character.appearance;
         return;
     }
     auto& draft = prompt_.draft();

@@ -17,6 +17,71 @@ void check(bool ok, const char* reason) {
     if (!ok) throw std::runtime_error(reason);
 }
 
+void check_wardrobe_motion() {
+    unsigned first=0, retries=0;
+    for(unsigned n=0;n<100;++n) {
+        const auto outcome=greeting_for(0,n,Greeting::cookies);
+        first+=outcome==Greeting::high_five;
+        retries+=outcome==Greeting::retry;
+        check(greeting_for(99,n,Greeting::umbrella)==Greeting::umbrella,"Visit always triggers clap");
+    }
+    check(first==95 && retries==5,"The shared high-five split changed");
+    for (auto gesture : {Greeting::high_five,Greeting::retry}) {
+        for (float seconds : {.72f,1.67f}) {
+            Performer a,b;
+            a.pose.position={-.66f,.054f,2.09f};
+            b.pose.position={.71f,.054f,1.38f};
+            b.pose.scale=.82f;
+            paired_gesture(a,b,gesture,seconds);
+            const auto l=hand_position(a.pose,true),r=hand_position(b.pose,false);
+            const float d=std::hypot(l.x-r.x,l.y-r.y,l.z-r.z);
+            check(seconds>1 ? d<.0001f : d>.12f,"Gloves missed or made premature contact");
+            check(a.greeting==b.greeting && a.on_left!=b.on_left,"Unpaired high-five");
+        }
+    }
+    Agent agent{};
+    agent.character_id="active";
+    agent.appearance=starters[2];
+    agent.status=Status::working;
+    agent.last_event=EventKind::turn_start;
+    const std::vector<const Agent*> one{&agent};
+    PlotMotion plot;
+    plot.sync(one,{},0);
+    plot.advance(one,0);
+    agent.status=Status::idle;
+    agent.last_event=EventKind::turn_stop;
+    plot.sync(one,{},1);
+    plot.advance(one,1.1);
+    check(plot.cast()[0].routine==Routine::celebrate,"Successful finish did not animate");
+    for(auto state:{Activity::queued,Activity::waiting}) {
+        agent.activity=state;
+        plot.sync(one,{},1.2);
+        plot.advance(one,1.2);
+        check(plot.cast()[0].routine==Routine::listen,"New work or input masked by previous finish");
+    }
+    agent.status=Status::working;
+    agent.activity=Activity::ordinary;
+    plot.sync(one,{},1.3);
+    plot.advance(one,1.4);
+    check(plot.cast()[0].routine==Routine::build,"Work did not preempt finish");
+    for(const auto& scenery:{cafe_style(),tokyo_style()}) {
+        PlotMotion team;
+        Agent left{},right{};
+        left.character_id="one";
+        right.character_id="two";
+        left.status=right.status=Status::idle;
+        const std::vector<const Agent*> pair{&left,&right};
+        team.sync(pair,{},0);
+        for(int frame=0;frame<145;++frame) team.advance(pair,frame/30.,scenery.animation);
+        check(team.has_meeting() && team.cast()[0].greeting==team.cast()[1].greeting &&
+              team.cast()[0].greeting!=Greeting::wave && team.parcel().source<0,"Broken idle scene");
+        left.activity=Activity::queued;
+        team.sync(pair,{},4.85);
+        team.advance(pair,4.85,scenery.animation);
+        check(!team.has_meeting() && team.cast()[1].greeting==Greeting::wave,"Stale partner or prop");
+    }
+}
+
 void check_busy_team(MotionStyle style) {
     std::vector<Agent> agents(10);
     std::vector<const Agent*> team;
@@ -335,7 +400,10 @@ int main() {
         check(plot.notes().empty(),"Return note leaked");
         check_overlapping_returns();
         check_hover_priority();
+        check_wardrobe_motion();
         check_busy_team({});
+        check_busy_team(cafe_style().animation);
+        check_busy_team(tokyo_style().animation);
         check_busy_team(neon_style().animation);
 
         std::vector<Agent> crowd(128);

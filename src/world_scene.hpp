@@ -42,7 +42,7 @@ public:
     // Restoring an island must not replay old assignments as new reports.
     void visibility_changed() { connected_ = false; last_exchange_.clear(); roster_ready_ = false; }
     void fit(const std::vector<Island>& islands, Rectangle viewport, Rectangle card = {});
-    void focus(Vector3 position, Rectangle viewport);
+    void focus(Vector3 position, Rectangle viewport, IslandStyle style = IslandStyle::meadow);
     Camera3D camera() const;
     void zoom(float scroll);
     void right_inset(float width, float height) { center_shift_ = width / (2 * height); }

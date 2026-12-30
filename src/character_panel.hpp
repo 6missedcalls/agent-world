@@ -143,6 +143,12 @@ private:
     std::array<Appearance, 3> looks_{};
     int chosen_ = 0;
     bool editing_ = false;
+    Appearance saved_look_{};
+    bool motion_page_ = false;
+    int motion_sample_ = 0;
+    std::array<bool,5> locked_{};
+    float view_angle_ = 0;
+    void reset_wardrobe();
     bool solo_ = false;
     const IdleCharacters* idle_ = nullptr;
     std::optional<std::string> idle_toggle_;

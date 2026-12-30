@@ -1,4 +1,5 @@
 #include "plot_motion.hpp"
+#include "raymath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -102,6 +103,85 @@ void travel(Performer& a, Vector2 target, double now, float remaining) {
 }
 } // namespace
 
+void apply_personality(Performer& actor, const Appearance& look, float time) {
+    auto& p=actor.pose;
+    if (actor.routine==Routine::walk) {
+        if (look.walk==1) { p.stride*=.16f; p.lift=.1f+.018f*std::cos(time*3); }
+        if (look.walk==2) p.lift=.17f*std::abs(p.stride);
+    } else if (actor.routine==Routine::relax) {
+        switch (look.idle) {
+            case 1: p.nod=.11f+.1f*std::sin(time*4); p.stride=.25f+.2f*std::sin(7*time); break;
+            case 2: p.glance=.6f*std::sin(time*2.7f); p.nod=-.21f*std::cos(4*time); break;
+            case 3: p.lift=.12f*std::abs(std::sin(time*4)); break;
+            case 4: {
+                const float t=cycle(time*.25f)*4;
+                p.right_arm=2.6f*ease(t*3)*ease((1.65f-t)*3);
+                break;
+            }
+        }
+    } else if (actor.routine==Routine::celebrate && look.finish) {
+        const float u=actor.phase, arc=std::sin(pi*u);
+        p.position.y=.054f;
+        p.left_arm=p.right_arm=0;
+        switch (look.finish) {
+            case 1: p.nod=.83f*arc; p.left_arm=p.right_arm=.37f*arc; break;
+            case 2: p.position.y+=.31f*std::abs(std::sin(2*pi*u)); p.left_arm=p.right_arm=1.86f*arc; break;
+            case 3: p.yaw+=2*pi*ease(u); p.right_arm=2.3f*arc; p.left_arm=1.1f*arc;
+                    p.position.y+=.19f*arc; break;
+        }
+    }
+}
+
+void paired_gesture(Performer& left, Performer& right, Greeting gesture, float t) {
+    const auto window=[t](float start,float end,float fade){
+        return ease((t-start)/fade)*ease((end-t)/fade);
+    };
+    const float clap=window(1.25f,2.15f,.31f);
+    const float miss=gesture==Greeting::retry?window(.12f,1.23f,.30f):0.f;
+    const auto span=Vector3Subtract(right.pose.position,left.pose.position);
+    const float forward=std::atan2(-span.z,span.x);
+    const auto mid=Vector3Scale(Vector3Add(left.pose.position,right.pose.position),.5f);
+    const float scale=std::min(left.pose.scale,right.pose.scale);
+    const auto contact=Vector3Add(mid,Vector3Scale({.30f*std::sin(forward),1.01f,.30f*std::cos(forward)},scale));
+    for (int side : {-1,1}) {
+        auto& a=side<0?left:right;
+        a.greeting=gesture;
+        a.on_left=side<0;
+        auto& p=a.pose;
+        p.reaching=0;
+        const float face=window(0,2.55f,.27f);
+        const float turn=forward-side*.32f-p.yaw;
+        p.yaw+=face*std::atan2(std::sin(turn),std::cos(turn));
+        p.left_arm=p.right_arm=0;
+        float& hand=side<0?p.right_arm:p.left_arm;
+        if (gesture==Greeting::cookies) {
+            hand=1.43f*window(.08f,1.30f,.33f)+1.84f*window(1.29f,2.48f,.35f);
+            p.nod=.18f*window(1.6f,2.55f,.32f);
+        } else if (gesture==Greeting::umbrella) {
+            hand=1.22f*face;
+            p.glance=-side*.22f*face;
+        } else {
+            hand=clap*2.05f+miss*(side<0?2.24f:1.02f);
+            p.nod=.21f*miss-.13f*clap;
+            p.glance=-side*miss*.53f;
+            p.position.y+=clap*.18f*scale;
+        }
+        // Both hands approach the same world point, even at child or crowd scale.
+        const float touch=gesture==Greeting::cookies ? window(.12f,1.34f,.32f) :
+                          gesture==Greeting::umbrella ? 0.f : clap;
+        if (touch>0) {
+            auto target=contact;
+            if (gesture==Greeting::cookies) {
+                target.y-=.34f*scale;
+                target.x+=side*.16f*scale*std::cos(forward);
+                target.z-=side*.16f*scale*std::sin(forward);
+            }
+            p.hand_shift=Vector3Scale(Vector3Subtract(target,hand_position(p,side<0)),touch);
+            p.reaching=-side;
+        }
+    }
+}
+
 void PlotMotion::child_stopped(const Agent& child, const std::vector<const Agent*>& agents, double now) {
     if (child.last_event!=EventKind::subagent_stop || child.agent_id.empty() || cast_.empty()) return;
     const int was=index(key(child));
@@ -186,6 +266,8 @@ void PlotMotion::sync(const std::vector<const Agent*>& agents, const std::vector
                 }
             }
         }
+        if (a.status==Status::working || a.activity==Activity::queued || a.activity==Activity::waiting)
+            actor.reaction=-10;
         actor.replies = a.completed_replies;
         actor.stamp=a.last_event_ms;
         actor.last_event=a.last_event;
@@ -244,16 +326,29 @@ void PlotMotion::sync(const std::vector<const Agent*>& agents, const std::vector
 }
 
 void PlotMotion::advance(const std::vector<const Agent*>& agents, double now, MotionStyle style, bool adult_mode) {
+    const bool first_frame=last_frame_<0;
     const float dt=last_frame_<0 ? 0.f : static_cast<float>(std::clamp(now-last_frame_,0.,.16));
     last_frame_=now;
     prune_returns(notes_,cast_,now);
     parcel_={};
+    if (!meetings_.empty() && meetings_.front().social) {
+        const auto& m=meetings_.front();
+        if (!available(*agents[index(m.from)]) || !available(*agents[index(m.to)])) meetings_.pop_front();
+    }
     if (meetings_.empty() && now>=next_visit_) {
         std::vector<std::size_t> idle;
         for (std::size_t i=0;i<cast_.size();++i)
             if (available(*agents[i]) && now-cast_[i].reaction>3) idle.push_back(i);
         if (idle.size()>=2) {
-            schedule({cast_[idle[visit_%idle.size()]].key,cast_[idle[(visit_+1)%idle.size()]].key,false,true});
+            Meeting visit{cast_[idle[visit_%idle.size()]].key,cast_[idle[(visit_+1)%idle.size()]].key,false,true};
+            // Stable per island and visit. Never reroll an outcome per frame or per member.
+            std::uint32_t seed=2166136261u^visit_;
+            for (unsigned char c : visit.from) seed=(seed^c)*16777619u;
+            seed^=seed>>16;
+            seed*=0x7feb352du;
+            seed^=seed>>15;
+            visit.greeting=greeting_for(seed%100,(seed/100)%100,style.local);
+            schedule(std::move(visit));
             ++visit_;
         }
         next_visit_=now+14;
@@ -281,7 +376,19 @@ void PlotMotion::advance(const std::vector<const Agent*>& agents, double now, Mo
     if (m && stations_[cast_[left].station].x>stations_[cast_[right].station].x) std::swap(left,right);
     for (int i=0;i<static_cast<int>(cast_.size());++i) {
         auto& actor=cast_[i];
-        const auto target=i==left?meeting[0]:i==right?meeting[1]:stations_[actor.station];
+        auto target=i==left?meeting[0]:i==right?meeting[1]:stations_[actor.station];
+        // The tenth station on the original map sits behind the new shop counter.
+        if (i!=left && i!=right && style.local!=Greeting::wave && stations_.size()==std::size(spots) &&
+            actor.station==9 && target.y< -2) {
+            target={2.51f,1.61f};
+            if (first_frame) actor.feet=actor.destination=target;
+        }
+        // Give a just-finished worker time to bow before walking away. A real
+        // delivery or a new task always takes priority over an idle pose.
+        const auto& agent=*agents[i];
+        if (i!=left && i!=right && agent.status!=Status::working &&
+            (now-actor.reaction<1.75 || agent.activity==Activity::queued || agent.activity==Activity::waiting))
+            target=actor.feet;
         travel(actor,target,now,dt*style.speed);
     }
     if (m && m->began<0 && cast_[left].path.empty() && cast_[right].path.empty()) m->began=now;
@@ -299,6 +406,7 @@ void PlotMotion::advance(const std::vector<const Agent*>& agents, double now, Mo
         auto& actor=cast_[i];
         const auto& a=*agents[i];
         auto& pose=actor.pose;
+        actor.greeting=Greeting::wave;
         pose={};
         pose.position={actor.feet.x,.054f,actor.feet.y};
         pose.scale=crowd_scale_*(a.agent_id.empty()?1.f:.82f);
@@ -329,7 +437,7 @@ void PlotMotion::advance(const std::vector<const Agent*>& agents, double now, Mo
                 pose.nod=.26f*ease(elapsed*3)*ease((2-elapsed)*3);
                 if (!source) pose.nod+=.21f*std::sin((elapsed-1.26f)*9)*ease((elapsed-1.26f)*7);
             }
-        } else if (a.status!=Status::working && now-actor.reaction<1.75 && a.activity!=Activity::waiting) {
+        } else if (a.status!=Status::working && now-actor.reaction<1.75 && a.activity!=Activity::waiting && a.activity!=Activity::queued) {
             phase=static_cast<float>((now-actor.reaction)/1.75);
             if (a.last_event==EventKind::turn_stop) {
                 routine=Routine::celebrate;
@@ -425,12 +533,19 @@ void PlotMotion::advance(const std::vector<const Agent*>& agents, double now, Mo
         pose.yaw=actor.angle;
         actor.routine=routine;
         actor.phase=phase;
-        if (style.gesture) style.gesture(actor,t);
+        if (style.gesture && !(routine==Routine::walk && a.appearance.walk))
+            style.gesture(actor,t);
+        apply_personality(actor,a.appearance,t);
         if (routine!=Routine::walk) {
             const float blend=ease(rest*4);
             pose.left_arm*=blend;
             pose.right_arm*=blend;
         }
+    }
+    if (m && m->social && m->began>=0 && m->greeting!=Greeting::wave) {
+        auto gesture=m->greeting;
+        if (gesture==Greeting::cookies || gesture==Greeting::umbrella) gesture=style.local;
+        if (gesture!=Greeting::wave) paired_gesture(cast_[left],cast_[right],gesture,elapsed);
     }
     for (const auto& note : notes_) {
         const int target=index(note.receiver);

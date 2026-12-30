@@ -9,6 +9,7 @@ sources:
   - { id: hud, resource: "repo:src/window/hud.cpp" }
   - { id: settings, resource: "repo:src/island_settings.cpp" }
   - { id: visibility, resource: "repo:src/island_visibility.hpp" }
+  - { id: night, resource: "repo:src/night_islands.cpp" }
   - { id: scene, resource: "repo:src/world_scene.cpp" }
   - { id: cast, resource: "repo:src/characters.cpp" }
   - { id: pet, resource: "repo:src/pets/companion.hpp" }
@@ -55,7 +56,7 @@ The delay counts from placement or the most recent known activity. A character t
 
 ## Adult mode
 
-**Adult mode starts off.** Open **Gear → Adult mode → On** to allow an occasional smoke break in Meadow and Neon 2099. It works in Solo too. A visible idle character takes the break only on a quiet island. Hover over the character to see **Smoke break**. Switching to **Off** or starting work interrupts it immediately. The setting survives a restart. The workshop chimney can still puff while agents work.[^settings][^visibility][^motion][^scene]
+**Adult mode starts off.** Open **Gear → Adult mode → On** to allow an occasional smoke break on any island. It works in Solo too. A visible idle character takes the break only on a quiet island. Hover over the character to see **Smoke break**. Switching to **Off** or starting work interrupts it immediately. The setting survives a restart. The workshop chimney can still puff while agents work.[^settings][^visibility][^motion][^scene]
 
 If you chose **Immediately** for idle hiding, use **Show** on an idle character or select a longer delay to see idle animations.[^window]
 
@@ -73,9 +74,11 @@ The party bar favors agents with active native children, then working agents, th
 
 ## Change the scene or hatch a companion
 
-Select an island, close chat and the roster, then use **T** or the planet button to switch between Meadow and Neon 2099. The selected island sets the sky. Each island retains its own style and companion stage across restarts.[^preferences]
+Select an island, close chat and the roster, then use **T** or the planet button to cycle through Meadow, Neon 2099, Cozy Lo-fi Café and Tokyo Nights. The selected island sets the sky. Each island retains its own style and companion stage across restarts.[^preferences]
 
-Place a character to get an egg. Every nonempty reply saved for a character on this island contributes one light. At **3** replies click the egg or companion button to hatch a fox in Meadow or a robot in Neon 2099. At **6** and **9**, click again to give it wings and a crown. After that, choose **Play**. Prompts, errors and hook events alone earn no lights.[^pet]
+Free teammates can share a cookie at the café or an umbrella in Tokyo. A rare high-five lands on the first try 95% of the time. Otherwise they glance at each other and try again. Work interrupts a social break. These scenes never create a task, a reply or pet XP.[^night][^motion]
+
+Place a character to get an egg. Every nonempty reply saved for a character on this island contributes one light. At **3** replies click the egg or companion button to hatch a fox in Meadow and the café or a robot in Neon 2099 and Tokyo Nights. At **6** and **9**, click again to give it wings and a crown. After that, choose **Play**. Prompts, errors and hook events alone earn no lights.[^pet]
 
 ## Level up your companion
 
@@ -115,7 +118,7 @@ Select the island, close the roster or chat and click the chest beside the pet b
 
 ### Variants
 
-Click a look after hatching to equip it. The same choice applies to both the Meadow fox and the Neon robot. Each unlock is guaranteed when the island reaches its target.[^variants][^preferences]
+Click a look after hatching to equip it. The same choice applies to both companion types. Each unlock is guaranteed when the island reaches its target.[^variants][^preferences]
 
 | Variant | Rarity | Requirement |
 | --- | --- | --- |
@@ -134,7 +137,7 @@ After earning the crown, choose how **Play** looks. **Auto** follows the latest 
 
 ### Evolution
 
-Use **Pets → Evolution** to explore 23 milestones. Each marker represents one unlock. Drag across the strip or use the arrows or wheel to move one step at a time. A locked preview shows the remaining XP. You can inspect both styles by closing the collection, changing the island with **T** and reopening it.[^window][^collection]
+Use **Pets → Evolution** to explore 23 milestones. Each marker represents one unlock. Drag across the strip or use the arrows or wheel to move one step at a time. A locked preview shows the remaining XP. You can inspect each style by closing the collection, changing the island with **T** and reopening it.[^window][^collection]
 
 After earning a crown, choose **Equip form** to keep a favorite body, home and set of habits. Choose **Auto** to follow the highest evolution you have ever earned. The variant and the Play effect have their own controls. Changing a form costs no XP and keeps all three choices available across restarts and prestige.[^collection][^preferences]
 
@@ -205,4 +208,5 @@ Each confirmed rank uses exactly 999,999 XP. With 1,000,007 lifetime XP, for exa
 [^rewards]: Fox and robot models, wings, tails and fins in `src/pets/companion.cpp`.
 [^behavior]: Flight paths, habitats, reply visits and guide stars in `src/pets/pet_behavior.cpp`.
 [^progress]: Progress bar and hover details in `src/pets/companion_hud.hpp`.
+[^night]: Café and Tokyo scenery, props and gestures in `src/night_islands.cpp`.
 [^motion]: Idle break scheduling and interruption in `src/plot_motion.cpp`.

@@ -332,7 +332,7 @@ void PetCollection::draw(Rectangle body, Vector2 mouse, const Typography& type, 
         const bool earned=row.level<=highest;
         const bool crowned=pet.stage==3;
         const bool pinned=pet.form==row.level;
-        const auto accent=style==IslandStyle::neon ? Color{78,238,245,255} : green;
+        const auto accent=city_style(style) ? Color{78,238,245,255} : green;
         const float size=std::min(a.height-82,a.width*.41f);
         const float mid=a.y+(a.height-82)/2;
         const float x=a.x+size+15, w=a.width-size-18;

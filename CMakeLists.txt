@@ -119,7 +119,7 @@ if(AGENT_WORLD_BUILD_WINDOW)
     target_link_libraries(agent-world-characters PUBLIC agent-world-state Threads::Threads)
 
     add_executable(agent-world-window src/window.cpp src/island_settings.cpp src/pets/pet_collection.cpp
-        src/world_scene.cpp src/plot_props.cpp src/neon_island.cpp src/character_panel.cpp
+        src/world_scene.cpp src/plot_props.cpp src/neon_island.cpp src/night_islands.cpp src/character_panel.cpp
         src/window/feed.cpp src/window/navigation.cpp src/window/hud.cpp
         src/window/gateway_link.cpp src/window/gateway_panel.cpp
         src/panel/controls.cpp src/panel/creator.cpp src/panel/conversation.cpp src/panel/delegation.cpp)
@@ -195,7 +195,7 @@ if(BUILD_TESTING)
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_setup.py"
                     "$<TARGET_FILE:agent-world-setup-test>" "$<TARGET_FILE:agent-world>")
         set_tests_properties(agent-world-setup-delivery PROPERTIES TIMEOUT 120)
-        add_executable(agent-world-motion-test tests/plot_motion.cpp src/neon_island.cpp)
+        add_executable(agent-world-motion-test tests/plot_motion.cpp src/neon_island.cpp src/night_islands.cpp)
         aw_target(agent-world-motion-test)
         target_link_libraries(agent-world-motion-test PRIVATE agent-world-avatars agent-world-state)
         add_test(NAME agent-world-motion COMMAND agent-world-motion-test)
@@ -209,7 +209,7 @@ if(BUILD_TESTING)
         target_link_libraries(agent-world-pet-test PRIVATE agent-world-avatars Threads::Threads)
         add_test(NAME agent-world-pet-collection COMMAND agent-world-pet-test)
         add_executable(agent-world-visibility-test tests/island_visibility.cpp
-            src/world_scene.cpp src/plot_props.cpp src/neon_island.cpp)
+            src/world_scene.cpp src/plot_props.cpp src/neon_island.cpp src/night_islands.cpp)
         aw_target(agent-world-visibility-test)
         target_link_libraries(agent-world-visibility-test PRIVATE agent-world-avatars agent-world-state)
         add_test(NAME agent-world-island-visibility COMMAND agent-world-visibility-test)

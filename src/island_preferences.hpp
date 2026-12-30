@@ -88,17 +88,17 @@ public:
         if (first) {
             std::string token;
             std::ifstream in(path(root));
-            if (in >> token && token=="neon") it->second=IslandStyle::neon;
+            if (in >> token) it->second=parse_style(token);
         }
         return it->second;
     }
 
     bool set(const std::string& root,IslandStyle style) {
+        // A read-only directory may reject the save. Keep the current window's selection.
         styles_[root]=style;
-        std::ofstream out(path(root));
-        out << (style==IslandStyle::neon?"neon":"meadow") << '\n';
-        out.close();
-        return out.good();
+        island_storage::SaveLock lock(directory_/"styles.lock");
+        if (!lock.held() || !island_storage::replace(path(root),std::string(style_key(style))+"\n")) return false;
+        return true;
     }
 
     struct Pet {

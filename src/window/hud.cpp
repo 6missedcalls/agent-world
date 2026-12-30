@@ -119,7 +119,7 @@ void Window::draw_hud(const WindowLayout& layout, Vector2 mouse) const {
     const auto on = [&](Rectangle r) { return CheckCollisionPointRec(mouse, r); };
     plate(nav, on(nav) ? tile : panel, on(nav) || show_projects_ ? gold : line);
     const auto* island = selected_ ? &islands_[*selected_] : nullptr;
-    const bool neon = island && island->style==IslandStyle::neon;
+    const bool neon = island && city_style(island->style);
     constexpr Color aqua{78,238,245,255}, rose{255,97,187,255};
     // Match the tiny island on the selector to the selected project.
     const auto mark = [&](float x, float y, float w, float h, Color c) {
@@ -167,7 +167,8 @@ void Window::draw_hud(const WindowLayout& layout, Vector2 mouse) const {
         for (int i=-3;i<=3;++i)
             DrawRectangleRec({x+4*i-2,y-2*i,5,4},neon?rose:gold);
         if (r.width>50)
-            type_.text(scene_style(island->style).name,{r.x+41,r.y+9},22,cream,true,r.width-46);
+            type_.text(scene_style(island->style).name,{r.x+41,r.y+9},
+                       island->style==IslandStyle::cafe?17:21,cream,true,r.width-46);
     }
     for (const auto& r : {layout.zoom_out,layout.zoom_in,layout.reset}) {
         const float x=r.x+21, y=r.y+21;

@@ -36,6 +36,18 @@ int main() {
         using aw::Appearance;
         const auto initial = aw::generated_look("session");
         check(initial == aw::generated_look("session"), "Hook session changed looks");
+        for(auto look : aw::starters) check(look.valid(),"Invalid wardrobe starter");
+        for (int i=0; i<100; ++i)
+            check(aw::generated_look("old",std::to_string(i)).outfit<5,"Legacy identity changed outfit");
+        for(int outfit:{5,7,10}) {
+            Appearance look{};
+            look.outfit=outfit;
+            auto fixed=pixels(look,true);
+            for(int hat=1;hat<Appearance::hats;++hat) {
+                look.hat=hat;
+                check(pixels(look,true)==fixed,"Hidden hat pierced built-in headwear");
+            }
+        }
         std::set<std::string> variants;
         for (int i=0; i<100; ++i) {
             auto look = aw::generated_look("session", std::to_string(i));

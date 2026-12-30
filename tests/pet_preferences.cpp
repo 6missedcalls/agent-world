@@ -74,6 +74,17 @@ void check_pet_preferences() {
     const auto temp = dir/(prefix+".collection.tmp");
     constexpr std::uint64_t cap = Companion::max_xp;
     IslandPreferences prefs(dir), other(dir);
+    {
+        auto current=IslandStyle::meadow;
+        for(auto style:island_styles) {
+            check(current==style && parse_style(style_key(style))==style,"Inconsistent style cycle");
+            check(prefs.set("styling",style) && IslandPreferences(dir).get("styling")==style,
+                  "Style did not survive restart");
+            current=alternate(current);
+        }
+        check(current==IslandStyle::meadow && parse_style("future")==IslandStyle::meadow,
+              "Last style or unknown key did not fall back to Meadow");
+    }
     Companion pet{true};
     check(prefs.restore_collection(root,pet) && !fs::exists(file) && !fs::exists(dir/"companions.lock") &&
           !other.pet(root).stage,

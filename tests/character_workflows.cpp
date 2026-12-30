@@ -832,8 +832,8 @@ int main(int argc, char** raw) {
         }
         std::unique_ptr<aw::Characters> viewer;
         std::string leader, member, saved_session;
-        const aw::Appearance custom{6,3,5,1,4};
-        const aw::Appearance updated{4,1,2,3,0};
+        const aw::Appearance custom{6,3,5,1,7,2,3,3};
+        const aw::Appearance updated{4,1,2,3,10,1,4,2};
         {
             aw::Characters characters(state);
             ok(characters.create("Lead", astra, true, custom));
@@ -847,6 +847,7 @@ int main(int argc, char** raw) {
                   !(roster->characters[0].appearance == roster->characters[2].appearance),
                   "A provider or model determined the appearance");
             check(!characters.restyle(leader, {-1,2,3,1,1}).empty(), "Accepted invalid appearance");
+            check(!characters.restyle(leader, {0,1,1,0,10,0,0,4}).empty(), "Invalid finish accepted");
             check(!characters.send(leader, {}, "Unplaced", false).empty(), "Unplaced character could run");
             check(!characters.place(leader, "/").empty(), "The disk root became a project");
             ok(characters.add_project(aw::path_from_utf8(project)));

@@ -12,6 +12,12 @@ constexpr double companion_visit_seconds = 3.6;
 
 enum class Routine { walk, relax, companion, read, operate, build, study, plan, listen, wave, offer, receive, celebrate, attention, smoke };
 
+enum class Greeting { wave, cookies, umbrella, high_five, retry };
+constexpr Greeting greeting_for(unsigned chance, unsigned outcome, Greeting local) {
+    // The rare trigger and its outcome are separate rolls, shared by both actors.
+    return chance < 10 ? (outcome < 95 ? Greeting::high_five : Greeting::retry) : local;
+}
+
 struct Performer {
     std::string key;
     int station = -1;
@@ -27,18 +33,26 @@ struct Performer {
     AvatarPose pose{};
     Routine routine = Routine::relax;
     float phase = 0;
+    Greeting greeting = Greeting::wave;
+    bool on_left = false;
 };
 
 struct MotionStyle {
     float speed = 2.75f;
     void (*gesture)(Performer&, float time) = nullptr;
+    Greeting local = Greeting::wave;
 };
 
 struct Meeting {
     std::string from, to;
     bool report = false, social = false;
     double began = -1;
+    Greeting greeting = Greeting::wave;
 };
+
+// Used by the map and the creator. These functions change poses only.
+void apply_personality(Performer& actor, const Appearance& look, float time);
+void paired_gesture(Performer& left, Performer& right, Greeting gesture, float seconds);
 
 struct ReturnNote {
     Vector2 origin;

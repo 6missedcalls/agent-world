@@ -291,7 +291,7 @@ void draw_regalia(Vector3 p, unsigned level, float crown, float t, Color glow, C
 
 static void draw_with_variant(const Companion& pet, const PlotMotion& motion, IslandStyle style,
                               Vector3 center, double now, unsigned variant, bool preview) {
-    const bool neon = style == IslandStyle::neon;
+    const bool neon = city_style(style);
     const float t = static_cast<float>(now);
     const auto pose = companion_pose(pet,motion,style,now,preview);
     const auto base = Vector3Add(center,nest);

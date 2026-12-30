@@ -33,8 +33,8 @@ Start a task in your terminal and watch an agent walk to a workstation. Give a t
 
 | [Map your projects](knowledge/guide/islands.md) | [Create your crew](knowledge/guide/characters.md) | [Delegate a mission](knowledge/guide/delegation.md) |
 | :---: | :---: | :---: |
-| <img src="https://playagentworld.com/media/tour-islands.webp" width="260" alt="Meadow and Neon 2099 project islands side by side"> | <img src="https://playagentworld.com/media/tour-crew.webp" width="260" alt="Three agents wearing purple, green and pink helmets"> | <img src="https://playagentworld.com/media/tour-mission.webp" width="260" alt="A worker hands a report to the team lead carrying a flag"> |
-| Give each folder a home in Meadow or Neon 2099. | Choose a provider and model, then customize each character. | Use native subagents or assign a team and choose who gets the report. |
+| <img src="https://playagentworld.com/media/tour-islands.webp" width="260" alt="Cozy Lo-fi Café and Tokyo Nights side by side"> | <img src="https://playagentworld.com/media/tour-crew.webp" width="260" alt="A baker, a courier and an agent with headphones"> | <img src="https://playagentworld.com/media/tour-mission.webp" width="260" alt="A worker hands a report to the team lead carrying a flag"> |
+| Pick a setting for each folder, from Meadow to Tokyo Nights. | Choose a provider and model, then customize each character. | Use native subagents or assign a team and choose who gets the report. |
 
 ## Direct downloads
 
@@ -75,7 +75,7 @@ Try this with a [team lead](knowledge/guide/delegation.md) on a project you trus
 
 <a href="knowledge/guide/islands.md#evolution"><img align="right" src="https://playagentworld.com/media/tour-pet.webp" width="170" alt="A crowned Meadow fox with nine star-tipped tails"></a>
 
-- [Navigate the map](knowledge/guide/islands.md), switch between Meadow and Neon 2099, hide idle characters or focus on one project in Solo.
+- [Navigate the map](knowledge/guide/islands.md), cycle through Meadow, Neon 2099, Cozy Lo-fi Café and Tokyo Nights, hide idle characters or focus on one project in Solo.
 - [Write a prompt](knowledge/guide/chat.md), [dictate a draft](knowledge/guide/voice.md) or [mention skills, files and links](knowledge/references.md).
 - [Hatch a companion](knowledge/guide/islands.md#level-up-your-companion). Saved replies earn XP for the island. Collect variants and badges, preview milestones and keep your cosmetics through prestige.
 - [Troubleshoot missing activity](knowledge/operations/diagnostics.md) or [recover an interrupted turn](knowledge/architecture/storage.md).

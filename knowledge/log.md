@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- Added [the café and Tokyo](./guide/islands.md) and [wardrobe and motion controls](./guide/characters.md). Existing projects and saved appearances keep their original defaults.
+
 - Connected [Hermes and OpenClaw](./architecture/observer-integrations.md) to desktop setup and the shared project diagnostics.
 
 - Documented [first-island verification and path selection](./operations/setup.md#check-a-missing-connection), [receipt attribution](./architecture/relay.md) and [desktop setup checks](./operations/testing.md).

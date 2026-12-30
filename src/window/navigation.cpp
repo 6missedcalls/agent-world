@@ -111,7 +111,7 @@ void Window::frame_scene(Rectangle map) {
     map.width -= right_inset_;
     if (map.width <= 0) return;
     if (focus_project_ && selected_) {
-        scene_.focus(islands_[*selected_].center, map);
+        scene_.focus(islands_[*selected_].center, map, islands_[*selected_].style);
         return;
     }
     Rectangle card{};
@@ -263,6 +263,7 @@ void Window::interact(const WindowLayout& place, Vector2 mouse, Vector2 move, fl
         (IsKeyPressed(KEY_T) || (pressed && on(place.style)))) {
         auto& island=islands_[*selected_];
         island.style=alternate(island.style);
+        if (!camera_moved_ && (focus_project_ || islands_.size() == 1)) frame_scene(place.map);
         if (!styles_.set(island.project->root,island.style))
             std::cerr << "Could not save this island style. It will last until the window closes.\n";
         return;

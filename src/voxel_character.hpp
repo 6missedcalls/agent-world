@@ -19,6 +19,8 @@ struct AvatarPose {
     float left_arm = 0, right_arm = 0;
     float nod = 0, glance = 0;
     bool blink = false;
+    int reaching = 0; // -1 for the left glove, 1 for the right.
+    Vector3 hand_shift{};
 };
 
 void draw_voxel_box(Vector3 corner, Vector3 size, Color color);

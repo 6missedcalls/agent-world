@@ -29,7 +29,8 @@ std::string encode_roster(const CharacterState& state) {
                                                {"reply", message.reply}});
         const auto& a = c.appearance;
         json::object appearance{{"hat", a.hat}, {"shell", a.shell}, {"trim", a.trim},
-                                {"face", a.face}, {"outfit", a.outfit}};
+                                {"face", a.face}, {"outfit", a.outfit},
+                                {"walk", a.walk}, {"idle", a.idle}, {"finish", a.finish}};
         characters.emplace_back(json::object{
             {"id", c.id}, {"name", c.name}, {"provider", name(c.provider)}, {"appearance", std::move(appearance)},
             {"model", c.model}, {"reported_model", c.reported_model}, {"project", c.project}, {"session", c.session},
@@ -64,11 +65,12 @@ CharacterState decode_roster(const std::string& bytes) {
         c.name = text(row, "name");
         if (c.id.empty() || c.name.empty()) continue;
         const auto& look = field(row, "appearance");
-        const auto part = [&](const char* key) {
-            const auto n = number(look, key, -1);
+        const auto part = [&](const char* key, int fallback = -1) {
+            const auto n = number(look, key, fallback);
             return n >= 0 && n < 256 ? static_cast<int>(n) : -1;
         };
-        c.appearance = {part("hat"), part("shell"), part("trim"), part("face"), part("outfit")};
+        c.appearance = {part("hat"), part("shell"), part("trim"), part("face"), part("outfit"),
+                        part("walk", 0), part("idle", 0), part("finish", 0)};
         if (!c.appearance.valid()) c.appearance = generated_look(c.id);
         c.provider = text(row, "provider") == "claude" ? Provider::claude : Provider::codex;
         c.model = text(row, "model");

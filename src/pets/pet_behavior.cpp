@@ -219,7 +219,7 @@ const Performer* visitor(const PlotMotion& motion, double now) {
 
 CompanionPose companion_pose(const Companion& pet, const PlotMotion& motion, IslandStyle style, double now, bool preview) {
     const float t=static_cast<float>(now);
-    const bool neon=style==IslandStyle::neon;
+    const bool neon=city_style(style);
     const float play=std::clamp(static_cast<float>(now-pet.played)/1.6f,0.f,1.f);
     const float leap=4*play*(1-play);
     const float bob=neon ? .10f*std::sin(t*3.6f) : .028f*std::sin(t*4.f);
@@ -443,7 +443,7 @@ void draw_pet_habitat(const Companion& pet, const PlotMotion& motion, IslandStyl
     const auto level=pet.form_level();
     if (level<35) return;
     const float t=static_cast<float>(now);
-    const bool neon=style==IslandStyle::neon;
+    const bool neon=city_style(style);
     const auto base=Vector3Add(center,nest);
     const auto p=Vector3Add(center,pose.position);
     // The first seed arrives with a real reply. Once the garden is planted,

@@ -167,7 +167,7 @@ void child_entrance(IslandStyle style, const AvatarPose& pose, float phase, floa
                         pose.position.z + (z - d*.5f)*s}, {w*s, h*s, d*s}, color);
     };
     const float fade = std::min(1.f, (1.f - phase)*3.f);
-    if (style == IslandStyle::neon) {
+    if (city_style(style)) {
         constexpr Color cyan{53, 235, 255, 255};
         constexpr Color core{182, 255, 255, 255};
         const float reach = .52f + .16f*phase;
@@ -246,6 +246,11 @@ Camera3D camera_at(Vector3 center, float zoom) {
     return {Vector3Add(center,Vector3Scale(axis,distance)),center,{0,1,0},zoom,CAMERA_ORTHOGRAPHIC};
 }
 
+// The café roof and rooftop antennas need headroom above the workstations.
+float framing_height(IslandStyle style) {
+    return style == IslandStyle::tokyo ? 1.35f : style == IslandStyle::cafe ? 1.0f : 0.f;
+}
+
 float zoom_for_bounds(Vector3 center, float half_width, float half_depth, Rectangle viewport) {
     constexpr float reference = 18.f;
     const auto camera = camera_at(center, reference);
@@ -268,7 +273,12 @@ float zoom_for_bounds(Vector3 center, float half_width, float half_depth, Rectan
 
 const SceneStyle& scene_style(IslandStyle style) {
     static const SceneStyle outdoor{"Meadow", evening_sky, meadow, draw_plot_props, {}};
-    return style==IslandStyle::neon ? neon_style() : outdoor;
+    switch (style) {
+        case IslandStyle::neon: return neon_style();
+        case IslandStyle::cafe: return cafe_style();
+        case IslandStyle::tokyo: return tokyo_style();
+        default: return outdoor;
+    }
 }
 
 Color provider_color(Provider provider) {
@@ -434,7 +444,11 @@ void WorldScene::fit(const std::vector<Island>& islands, Rectangle viewport, Rec
     target_ = destination_ = Vector3Scale(Vector3Add(low,high),.5f);
     zoom_ = zoom_for_bounds(target_, (high.x-low.x)*.5f + half_tile,
                             (high.z-low.z)*.5f + half_tile, viewport);
-    if (islands.size() == 1 || viewport.height < minimum_window_height) return;
+    if (islands.size() == 1) {
+        target_.y = destination_.y = framing_height(islands.front().style);
+        return;
+    }
+    if (viewport.height < minimum_window_height) return;
 
     // Keep the centers clickable between the pet controls and the active
     // watch or session card. The islands' edges can extend past this band.
@@ -454,8 +468,9 @@ void WorldScene::fit(const std::vector<Island>& islands, Rectangle viewport, Rec
     if (offset != 0) pan({0,0},{0,offset},viewport);
 }
 
-void WorldScene::focus(Vector3 position, Rectangle viewport) {
+void WorldScene::focus(Vector3 position, Rectangle viewport, IslandStyle style) {
     destination_ = position;
+    destination_.y += framing_height(style);
     zoom_ = zoom_for_bounds(position, half_tile, half_tile, viewport);
 }
 
@@ -571,6 +586,7 @@ void WorldScene::draw(Rectangle viewport, const std::vector<Island>& islands,
     last_draw_ = time;
     const float blend = static_cast<float>(1 - std::pow(.81, 30 * elapsed));
     target_.x += (destination_.x - target_.x) * blend;
+    target_.y += (destination_.y - target_.y) * blend;
     target_.z += (destination_.z - target_.z) * blend;
     const auto c = camera();
     const int width = static_cast<int>(viewport.width);
@@ -623,7 +639,7 @@ void WorldScene::draw(Rectangle viewport, const std::vector<Island>& islands,
                 // Screen-space pixels keep the marker legible even in world view.
                 const float u=std::clamp(std::round(height*actor.pose.scale*.041f/zoom_),1.f,3.f);
                 ui::work_signal(head.x+viewport.x,head.y+viewport.y-4*u,u,
-                                static_cast<float>(time)+actor.offset,tile.style==IslandStyle::neon);
+                                static_cast<float>(time)+actor.offset,city_style(tile.style));
             }
         }
         if (!arriving_.empty()) {

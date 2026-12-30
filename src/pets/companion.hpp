@@ -33,7 +33,7 @@ struct PetEvolution {
     unsigned level;
     const char *title, *meadow, *neon;
     const char* description(IslandStyle style) const {
-        return style==IslandStyle::neon ? neon : meadow;
+        return city_style(style) ? neon : meadow;
     }
 };
 
