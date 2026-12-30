@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- Updated the download examples and [release instructions](./operations/releasing.md) for Agent World 0.0.4.
+
 - Avoided a macOS Documents permission request when classifying [projects](./guide/islands.md) in other folders.
 
 - Split [local activity setup](./architecture/observer-integrations.md) from optional OpenClaw pairing. Hidden islands no longer block blank local setup.

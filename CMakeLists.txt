@@ -3,7 +3,7 @@ option(AGENT_WORLD_BUILD_WINDOW "Build the raylib game and voice composer" OFF)
 if(AGENT_WORLD_BUILD_WINDOW)
     list(APPEND VCPKG_MANIFEST_FEATURES window)
 endif()
-project(AgentWorld VERSION 0.0.3 LANGUAGES CXX)
+project(AgentWorld VERSION 0.0.4 LANGUAGES CXX)
 include(CTest)
 if(MSVC AND VCPKG_TARGET_TRIPLET STREQUAL "x64-windows-static")
     # The relay is copied out of the app. Neither executable may rely on

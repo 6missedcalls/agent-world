@@ -44,7 +44,7 @@ To install manually, choose your platform under **Assets** on [GitHub Releases](
 | --- | --- | --- |
 | **macOS 13+** · Apple silicon and Intel | `AgentWorld.dmg` | Open the disk image and drag **Agent World** into Applications. |
 | **Ubuntu 24.04** · x64 | `AgentWorld-amd64.deb` | From the download folder, run `sudo apt install ./AgentWorld-amd64.deb`. |
-| **Arch Linux** · x64 | `agent-world-0.0.3-linux-x64.zip` | [Extract the ZIP and launch the game](QUICKSTART.md#linux-runtime-packages). |
+| **Arch Linux** · x64 | `agent-world-0.0.4-linux-x64.zip` | [Extract the ZIP and launch the game](QUICKSTART.md#linux-runtime-packages). |
 | **Windows** · x64 | `AgentWorld-Setup.exe` | [Verify the unsigned installer](QUICKSTART.md#windows-installer) or [build from source](knowledge/operations/desktop.md#windows). |
 
 All three installers include the artwork and local hook relay. See the [install guide](QUICKSTART.md) for Homebrew, verified ZIP installs and updates. [Verify a download](knowledge/operations/releasing.md#verify-the-downloads) before opening it.
