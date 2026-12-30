@@ -479,7 +479,14 @@ ProjectScope project_scope(const std::string& project) {
     if (root == root.root_path()) return ProjectScope::filesystem;
     const auto& home = canonical_home();
     if (root == home) return ProjectScope::home;
+    // On macOS, resolving ~/Documents/Codex can raise a folder permission
+    // sheet even for a project elsewhere. Match the path first. Only check
+    // Git and workspace markers inside an actual dated Codex folder.
+#ifdef __APPLE__
+    static const auto documents = home.empty() ? fs::path{} : home / "Documents" / "Codex";
+#else
     static const auto documents = home.empty() ? fs::path{} : canonical_or_normal(home / "Documents" / "Codex");
+#endif
     return is_generated_workspace(root, documents) ? ProjectScope::workspace : ProjectScope::eligible;
 }
 

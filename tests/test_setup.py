@@ -256,6 +256,23 @@ class Setup(unittest.TestCase):
         self.assertStatus("disconnect","1000 1000")
         self.assertEqual(self.call(self.driver,"targets").split(),["home","eligible","eligible","home"])
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS folder privacy")
+    def test_unrelated_project_does_not_probe_documents(self):
+        self.assertStatus("connect", "1100 1100")
+        project = self.home / "Projects" / "Cafe"
+        project.mkdir(parents=True)
+        documents = self.home / "Documents"
+        (documents / "Codex").mkdir(parents=True)
+        self.deliver(self.codex, "SessionStart", project)
+        # Limit only this fixture's viewer process. A denied stat normally
+        # falls back silently, so fail the child on even a metadata probe.
+        folder = json.dumps(str(documents), ensure_ascii=False)
+        profile = (f'(version 1)(allow default)(deny file-read* (subpath {folder}) '
+                   '(with send-signal SIGKILL))')
+        self.assertEqual(self.call("/usr/bin/sandbox-exec", "-p", profile,
+                                   self.driver, "targets").split(),
+                         ["eligible", "unknown", "unknown", "unknown"])
+
     def test_exact_receipt_scope(self):
         self.assertStatus("connect","1100 1100")
         def targets():

@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- Avoided a macOS Documents permission request when classifying [projects](./guide/islands.md) in other folders.
+
 - Split [local activity setup](./architecture/observer-integrations.md) from optional OpenClaw pairing. Hidden islands no longer block blank local setup.
 
 - Added [Cozy Cafe and Tokyo](./guide/islands.md) and [wardrobe and motion controls](./guide/characters.md). Existing projects and saved appearances keep their original defaults.
