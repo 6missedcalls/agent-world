@@ -223,7 +223,7 @@ void Window::render(const WindowLayout& place, Vector2 mouse, float time, bool f
         gateway_.draw(place.body, type_, focused && !live_resize,
                       source_snapshot_.get(),settings_.visibility.restricted());
     else if (!panel_.visible() && !settings_.active() && !collection_.active() && !show_projects_)
-        gateway_.badge(place.body, type_, mouse);
+        gateway_.badge(place.body, type_, mouse, settings_.visibility.restricted());
     if (live_resize) {
         // AppKit is already dispatching resize events. Present without polling again.
         rlDrawRenderBatchActive();

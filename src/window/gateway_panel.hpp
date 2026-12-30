@@ -3,7 +3,7 @@
 #include "characters.hpp"
 #include "voxel_character.hpp"
 #include "typography.hpp"
-#include "window/gateway_link.hpp"
+#include "window/gateway_setup.hpp"
 
 namespace agent_world { class CharacterPanel; }
 
@@ -14,11 +14,11 @@ public:
     GatewayPanel(const std::filesystem::path& state, const AvatarPortraits& portraits)
         : portraits_(portraits), state_(state), player_(state,false), manager_(state,true) {}
     static Rectangle button(Rectangle body);
-    void badge(Rectangle body, const Typography& type, Vector2 mouse) const;
+    void badge(Rectangle body, const Typography& type, Vector2 mouse, bool restricted) const;
     bool visible() const { return visible_; }
     bool busy() const { return player_.busy() || manager_.busy(); }
-    void show(std::string project = {});
-    void watch() { show(); enter(Tab::watch); }
+    void show(std::string project = {}, bool restricted = false);
+    void watch(bool restricted) { show({}, restricted); enter(Tab::home); }
     void hide();
     void select(const Agent& agent, CharacterPanel& panel, bool dictate=false);
     void poll(CharacterPanel& panel);
@@ -34,11 +34,12 @@ public:
               const Snapshot* snapshot, bool restricted);
 
 private:
-    enum class Tab { watch, connect, chats, approvals, agents };
+    using Tab = GatewayPage;
     enum class Edit { none, create, rename, remove };
     void enter(Tab tab);
     void receive(GatewayEvent event, bool manage, CharacterPanel& panel);
     void copy_setup(int option);
+    double copied_until_ = 0;
     void clear_chat();
     const AvatarPortraits& portraits_;
     Character chat_;
@@ -47,12 +48,14 @@ private:
     GatewayLink player_, manager_;
     GatewayAccess access_;
     GatewayEvent play_, admin_, roster_, managed_, thread_, review_, requests_;
-    std::string agent_, project_, hermes_project_, watch_agent_ = "main", notice_, submitted_, field_;
+    ObserverForm form_;
+    std::string agent_, notice_, submitted_, field_;
+    bool credentials_ = false, confirm_forget_ = false;
     GatewayRow editing_;
     bool visible_ = false, opening_ = false, details_ = false;
     bool play_online() const { return play_.status == "connected"; }
     bool admin_online() const { return admin_.status == "connected"; }
-    Tab tab_ = Tab::connect;
+    Tab tab_ = Tab::home;
     Edit edit_ = Edit::none;
     float scroll_ = 0;
     int focus_ = 0;

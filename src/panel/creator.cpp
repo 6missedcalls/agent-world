@@ -347,8 +347,10 @@ void CharacterPanel::draw_creator(Rectangle panel, Vector2 mouse, Font regular, 
     const auto header = editing_ ? "Restyle " + name_ : std::string("Create character");
     const float title_size = panel.height < 420 ? 28 : 35;
     const float top = panel.y + (layout.stage.y-panel.y-title_size)*.5f;
-    ui::star(panel.x+27, top+title_size*.55f, 3, ui::gold);
-    label(bold, header, panel.x+46, top, title_size, ui::cream, panel.width-142);
+    const auto title = fit_label(bold,header,title_size,panel.width-160);
+    const auto start = panel.x+(panel.width-MeasureTextEx(bold,title.c_str(),title_size,.2f).x)*.5f;
+    ui::star(start-20, top+title_size*.55f, 3, ui::gold);
+    label(bold,title,start,top,title_size,ui::cream);
 
     const Rectangle sky=layout.display();
     for(int i=0;i<2;i++) {

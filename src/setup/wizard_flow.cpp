@@ -348,7 +348,8 @@ Card Flow::card() const {
         case Page::choose:
         case Page::manage: {
             const bool manage = page == Page::manage;
-            if (!restricted_) rows[observers] = button("Hermes + OpenClaw", Command::watch);
+            // The observer chooser also offers a blank, local-only setup in privacy mode.
+            rows[observers] = button("Hermes + OpenClaw", Command::watch);
             const bool any = selected[0] || selected[1];
             c.section = manage ? "SETTINGS" : "CHOOSE TOOLS";
             c.title = manage ? "Connections" : "Bring your agents to life";

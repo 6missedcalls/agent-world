@@ -61,7 +61,7 @@ Choose **Sample island** to explore without signing in. Connect Codex or Claude 
 
 ### Watch Hermes Agent or connect OpenClaw
 
-Choose **Hermes + OpenClaw** during setup, or press **G** on the map and choose **Watch**. Follow the setup instructions for your tool and start a task. Watch shows the latest delivery status for each provider for 15 minutes. OpenClaw players can also pair a Gateway, click a character to chat and choose whether to review tool requests or manage agents. See the [setup and permission guide](knowledge/architecture/observer-integrations.md).
+Choose **Hermes + OpenClaw** during setup, or press **G** on the map. Choose **Hermes** or **OpenClaw** to set up local activity without a login. Start a task and check its status in **Connections**. Each provider shows its last result for 15 minutes. Local setup works with hidden islands. OpenClaw players can also pair a Gateway, click a character to chat and choose whether to review tool requests or manage agents. See the [setup and permission guide](knowledge/architecture/observer-integrations.md).
 
 ### Send your crew a mission
 

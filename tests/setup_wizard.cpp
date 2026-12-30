@@ -1,5 +1,6 @@
 #include "setup/wizard.hpp"
 #include "window/sample_controls.hpp"
+#include "window/gateway_setup.hpp"
 #include "window_layout.hpp"
 
 #include <atomic>
@@ -277,13 +278,40 @@ void partial_connection() {
           "Two missed writes entered the world");
 }
 
+void observer_privacy() {
+    using namespace agent_world::viewer;
+    ObserverForm form;
+    GatewayAccess access;
+    access.gateway_id = "other-device";
+    form.open(false, "selected", access);
+    check(form.project == "selected" && form.gateway == access.gateway_id &&
+          form.initial(true) == GatewayPage::approvals && form.initial(false) == GatewayPage::home,
+          "Lost normal project setup or pending review shortcut");
+    form.fixed = true;
+    form.agent = "other-agent";
+    form.hermes_project = form.feedback = "private";
+    form.open(true, "hidden", access);
+    check(form.project.empty() && form.hermes_project.empty() && form.feedback.empty() &&
+          !form.fixed && form.gateway == "local" && form.agent == "main",
+          "Private observer setup inherited a path, identity or receipt");
+    check(form.initial(true) == GatewayPage::home && form.permits(GatewayPage::home) &&
+          form.permits(GatewayPage::hermes) && form.permits(GatewayPage::plugin),
+          "Local setup must work without showing remote requests");
+    for (auto page : {GatewayPage::connect, GatewayPage::chats, GatewayPage::approvals, GatewayPage::agents})
+        check(!form.permits(page), "Private form exposed a remote screen");
+    form.gateway = "new-id";
+    form.open(false, {}, access);
+    check(form.project.empty() && form.gateway == "other-device" && form.permits(GatewayPage::chats),
+          "Local setup changed paired device or reused stale project");
+}
+
 void choices_and_recovery() {
     Flow flow;
     flow.inspect(50);
     flow.complete(found(false,false),200);
     check(flow.card().cells[observers].command==Command::watch,"Observer-only setup is unreachable");
     flow.restrict_paths(true);
-    check(flow.card().cells[observers].command==Command::none,"Offered setup paths in a restricted view");
+    check(flow.card().cells[observers].command==Command::watch,"Privacy hid local observer setup");
     flow.restrict_paths(false);
     check(flow.card().cells[primary].command==Command::demo &&
           flow.card().cells[first].command==Command::details,"Missing tools did not offer a sample");
@@ -467,6 +495,7 @@ int main() {
         advanced();
         existing_registration();
         partial_connection();
+        observer_privacy();
         choices_and_recovery();
         sample_controls();
         const auto root=fs::temp_directory_path()/("agent-world-setup-"+std::to_string(std::random_device{}()));

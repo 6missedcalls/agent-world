@@ -11,7 +11,8 @@ void Window::handle_input(const WindowLayout& place, Vector2 mouse, Vector2 move
     if (!panel_.visible() && !settings_.active() && !collection_.active() && !show_projects_ &&
         (IsKeyPressed(KEY_G) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) &&
                                 CheckCollisionPointRec(mouse, GatewayPanel::button(place.body))))) {
-        gateway_.show(selected_ ? islands_[*selected_].project->root : std::string{});
+        const bool restricted = settings_.visibility.restricted();
+        gateway_.show(selected_ && !restricted ? islands_[*selected_].project->root : std::string{}, restricted);
         return;
     }
     if (collection_.active()) {

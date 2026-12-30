@@ -46,8 +46,9 @@ const GatewayRow* find(const std::vector<GatewayRow>& items, const std::string& 
 }
 
 void centered(const Typography& t, Rectangle r, const std::string& value, Color c, float size=19) {
-    const auto width = std::min(r.width-10, t.width(value,size,true));
-    t.text(value,{r.x+(r.width-width)/2,r.y+(r.height-size)/2},size,c,true,r.width-8);
+    const auto text = fit_label(t.bold(),value,size,r.width-10);
+    const float x = std::round(r.x+(r.width-t.width(text,size,true))*.5f);
+    t.text(text,{x,std::round(r.y+(r.height-size)*.5f)},size,c,true);
 }
 
 } // namespace
@@ -56,20 +57,25 @@ Rectangle GatewayPanel::button(Rectangle body) {
     return {body.x+body.width-137, body.y+51, 137, 36};
 }
 
-void GatewayPanel::badge(Rectangle body, const Typography& type, Vector2 mouse) const {
+void GatewayPanel::badge(Rectangle body, const Typography& type, Vector2 mouse, bool restricted) const {
     const auto r = button(body);
-    const bool ready = play_online() || admin_online();
-    const auto count = requests_.rows.size();
+    const bool ready = !restricted && (play_online() || admin_online());
+    const auto count = restricted ? 0 : requests_.rows.size();
     const bool over = CheckCollisionPointRec(mouse,r);
     plate(r,over ? hover : panel,over || count ? gold : line);
     if (count || ready) gem(r.x+17,r.y+18,count ? gold : green);
     else signal({r.x+9,r.y+12},1);
-    type.text(count ? "Review " + std::to_string(count) : over ? "Gateways   G" : "Gateways",
+    type.text(count ? "Review " + std::to_string(count) : over ? "Set up   G" : "Connections",
               {r.x+31,r.y+7},21,cream,true,100);
 }
 
 void GatewayPanel::enter(Tab tab) {
-    tab_ = tab;
+    tab_ = form_.permits(tab) ? tab : Tab::home;
+    form_.feedback.clear();
+    copied_until_=0;
+    credentials_ = confirm_forget_ = false;
+    access_.token.clear();
+    access_.passphrase.clear();
     edit_ = Edit::none;
     focus_ = 0;
     selected_ = false;
@@ -77,19 +83,17 @@ void GatewayPanel::enter(Tab tab) {
     notice_.clear();
 }
 
-void GatewayPanel::show(std::string project) {
-    if (!project.empty()) project_ = std::move(project);
+void GatewayPanel::show(std::string project, bool restricted) {
+    form_.open(restricted,std::move(project),access_);
     visible_ = opening_ = true;
-    enter(!requests_.rows.empty() ? Tab::approvals :
-          play_online() && access_.chats ? Tab::chats :
-          admin_online() ? Tab::agents : Tab::connect);
+    enter(form_.initial(pending_review()));
 }
 
 void GatewayPanel::hide() {
     visible_ = open_chat_ = false;
     access_.token.clear();
     access_.passphrase.clear();
-    hermes_project_.clear();
+    form_ = {};
     field_.clear();
     edit_ = Edit::none;
     review_ = {};
@@ -251,15 +255,16 @@ void GatewayPanel::poll(CharacterPanel& panel) {
 }
 
 void GatewayPanel::copy_setup(int option) {
+    copied_until_ = GetTime()+8;
     try {
         const auto folder = desktop::title_font().parent_path() / "integrations";
         const auto relay = setup::bundled_relay();
         const auto q = provider::quote;
         std::string out, message;
         if (option == 0) {
-            const auto project = path_from_utf8(hermes_project_);
-            if (!project.empty() && !project.is_absolute()) {
-                notice_ = "Enter an absolute Hermes project path or leave it blank.";
+            const auto project = form_.fixed ? path_from_utf8(form_.hermes_project) : std::filesystem::path{};
+            if (form_.fixed && !project.is_absolute()) {
+                form_.feedback = "Paste a full project path or select Use task folder.";
                 return;
             }
             const auto command = setup::hermes_command(folder/"hermes"/"observe.py",relay,state_,project);
@@ -267,33 +272,44 @@ void GatewayPanel::copy_setup(int option) {
             for (auto event : {"on_session_open","on_session_start","pre_llm_call","on_session_end",
                                "on_session_finalize","on_session_reset","subagent_start","subagent_stop"})
                 out += "  " + std::string(event) + ":\n    - command: " + q(command) + "\n      timeout: 2\n";
-            message = project.empty() ? "Using hook folders. Merge into Hermes config.yaml." :
-                                        "One project for this profile. Merge into Hermes config.yaml.";
+            message = "Copied. Merge into config.yaml, restart Hermes and run a task.";
         } else if (option == 1) {
             out = "openclaw plugins install -l " + setup::observer_path(folder/"openclaw");
-            message = "Review the local plugin and run the command on the Gateway host.";
+            message = "Copied. Review the plugin and run the command on the Gateway host.";
         } else {
-            if (watch_agent_.empty() || !path_from_utf8(project_).is_absolute() || access_.gateway_id.empty()) {
-                notice_ = "Enter an agent ID, Gateway ID and absolute project path.";
+            if (form_.agent.empty() || !path_from_utf8(form_.project).is_absolute() || form_.gateway.empty()) {
+                form_.feedback = "Enter an agent ID, Gateway ID and absolute project path.";
                 return;
             }
             out = "{\"relay\":" + q(path_utf8(relay)) + ",\"stateDir\":" + q(path_utf8(state_))
-                + ",\"gatewayId\":" + q(access_.gateway_id) + ",\"projects\":{" + q(watch_agent_) + ":" + q(project_) + "}}";
-            message = "Merge under plugins.entries.agent-world.config in OpenClaw and restart.";
+                + ",\"gatewayId\":" + q(form_.gateway) + ",\"projects\":{" + q(form_.agent) + ":" + q(form_.project) + "}}";
+            message = "Copied. Merge into plugins.entries.agent-world.config and restart OpenClaw.";
         }
         SetClipboardText(out.c_str());
-        notice_ = std::move(message);
-    } catch (...) { notice_ = "Check the game installation and local folder names."; }
+        form_.feedback = std::move(message);
+    } catch (...) { form_.feedback = "Check the game installation and local folder names."; }
 }
 
 void GatewayPanel::draw(Rectangle body, const Typography& t, bool interactive,
                         const Snapshot* snapshot, bool restricted) {
     const auto w = std::min(754.f, body.width);
-    const auto h = std::min(604.f, body.height);
+    const auto h = std::min(554.f, body.height);
     const Rectangle box{std::floor(body.x+(body.width-w)/2),std::floor(body.y+(body.height-h)/2),w,h};
     const bool small = h < 510, narrow = w < 570;
     const float left = box.x + 16, width = w-32, right = left+width;
-    const float y = box.y+(small ? 83 : 105), foot = box.y+h-(small ? 33 : 44);
+    // Apply the privacy boundary before painting, even for direct chat shortcuts.
+    if (form_.restricted!=restricted || !form_.permits(tab_)) {
+        form_.open(restricted,{},access_);
+        enter(Tab::home);
+        opening_ = true;
+    }
+    const bool link = play_online() || admin_online();
+    const bool retry = play_.status=="pairing" || admin_.status=="pairing" ||
+                       play_.status=="lost" || admin_.status=="lost";
+    const bool locked = retry || link || play_.status=="connecting" || admin_.status=="connecting";
+    const bool show_tabs = !local_page(tab_) && (locked || tab_!=Tab::connect);
+    const float y = box.y+(show_tabs ? (small?77:105) : (small?46:65));
+    const float foot = box.y+h-(small?41:52);
     const float room = foot-y-6;
     const auto mouse = interactive ? GetMousePosition() : Vector2{-1,-1};
     if (opening_ && interactive) { while (GetCharPressed()) {} interactive = false; opening_ = false; }
@@ -312,11 +328,11 @@ void GatewayPanel::draw(Rectangle body, const Typography& t, bool interactive,
     };
     const auto edit = [&](Rectangle r, std::string& value, const char* prompt, int id,
                           bool secret=false, std::size_t max=4096) {
-        if (click && over(r)) { focus_=id; caret_=value.size(); selected_=false; }
+        if (click && over(r)) { form_.feedback.clear(); focus_=id; caret_=value.size(); selected_=false; }
         const bool active = focus_ == id;
         if (active && interactive && !(secret && panel_ui::command_key() &&
                 (IsKeyPressed(KEY_C) || IsKeyPressed(KEY_X)))) {
-            const auto result = panel_ui::type(value,caret_,selected_,max,false,notice_);
+            const auto result = panel_ui::type(value,caret_,selected_,max,false,local_page(tab_) ? form_.feedback : notice_);
             if (result == panel_ui::TextEdit::rejected) { value.clear(); caret_=0; }
         }
         cut(r,active ? gold : line);
@@ -340,55 +356,217 @@ void GatewayPanel::draw(Rectangle body, const Typography& t, bool interactive,
         t.text(label,{r.x+9,r.y+(r.height-16)/2},16,value.empty()?lilac:cream,false,r.width-18);
     };
     DrawRectangle(0,0,GetScreenWidth(),GetScreenHeight(),{12,10,33,168});
-    plate(box,panel,tab_==Tab::watch ? line : gold);
-    // The remote roster and reviews have no reliable local visibility key.
-    // Never paint them, or a cached Watch path, behind a privacy filter.
-    if (restricted) {
-        project_.clear();
-        hermes_project_.clear();
-        focus_ = 0;
-        hint("Map privacy is on.",y,gold);
-        hint("Restore full visibility to open Gateways.",y+30);
-        if (action({right-76,box.y+10,76,30},"Close") ||
-            (interactive && IsKeyPressed(KEY_ESCAPE))) hide();
+    plate(box,panel,line);
+    const float row = small ? 30 : 40;
+    const float gap = small ? 5 : 9;
+    const float half = (width-gap)/2;
+    const float base = y+room-row;
+    const float top = box.y+(small?9:14), header = small?28:35;
+    const bool home = tab_==Tab::home;
+    const bool remote = !local_page(tab_);
+    const bool escape = interactive && IsKeyPressed(KEY_ESCAPE);
+    if (action({right-65,top,65,header},"Close") || (escape && home)) {
+        hide();
         return;
     }
-    if (tab_==Tab::watch) {
-        gem(left+10,box.y+(small?21:29),green);
-        t.text("Gateways",{left+26,box.y+(small?8.f:13.f)},small ? 25:31,cream,true);
-        if (!narrow) t.text("Hermes  /  OpenClaw",{left+155,box.y+(small?13.f:22.f)},16,lilac);
-    } else {
-        signal({left+2,box.y+(small?11.f:16.f)},2);
-        t.text("OpenClaw",{left+47,box.y+(small?8.f:13.f)},small?25:31,cream,true);
-        if (!narrow) {
-            const bool paired=play_online()||admin_online();
-            gem(right-212,box.y+(small?22:30),paired?green:line);
-            t.text(paired?"Connected":"Disconnected",{right-195,box.y+(small?12.f:20.f)},19,
-                   paired?green:lilac,true);
-        }
+    if (!home && (action({left,top,65,header},"< Back") || escape)) {
+        if (tab_==Tab::connect && confirm_forget_) confirm_forget_ = false;
+        else if (tab_==Tab::connect && credentials_ && !locked && idle) enter(Tab::connect);
+        else if (tab_==Tab::approvals && !review_.id.empty()) { review_ = {}; scroll_ = 0; }
+        else if (tab_==Tab::agents && edit_!=Edit::none) enter(Tab::agents);
+        else if (tab_==Tab::chats && !agent_.empty() && idle) clear_chat();
+        else enter(Tab::home);
+        return;
     }
-    if (action({right-65,box.y+9,65,small?26.f:33.f},"Close") ||
-        (interactive && IsKeyPressed(KEY_ESCAPE))) { hide(); return; }
-    const std::string tabs[]{"Watch","Connect","Chats",narrow ? "Review" :
-        requests_.rows.empty() ? "Approvals" : "Approvals " + std::to_string(requests_.rows.size()),"Agents"};
-    for (int i=0;i<5;++i) {
-        const auto tab = static_cast<Tab>(i);
-        const float step = (width+4)/5;
-        if (tab_==Tab::watch) {
-            if (action({left+step*i,box.y+(small?41:55),step-4,small?32.f:39.f},
-                       tabs[i],true,tab==tab_ ? gold : lilac) && tab_!=tab) enter(tab);
+    const char* title = home ? "Connections" : tab_==Tab::hermes ? "Hermes on the map" :
+                        tab_==Tab::plugin ? "OpenClaw on the map" : "OpenClaw controls";
+    centered(t,{left+71,top,width-142,header},title,cream,small||narrow?24:31);
+    if (remote && width>=655) {
+        const char* status = retry ? "Action needed" : link ? "Connected" : busy() ? "Connecting" : "Not paired";
+        gem(right-189,top+header/2,link&&!retry?green:retry?gold:line);
+        t.text(status,{right-177,top+header/2-9},17,retry?gold:link?green:lilac,true,104);
+    }
+    const float size = small || narrow ? 14 : 17;
+    const auto caption = [&](const std::string& label, float x, float at, float span, Color color=cream) {
+        t.text(label,{x,at},size,color,false,span);
+    };
+    const auto feedback = [&](const std::string& message, Color color) {
+        const auto lines = wrap_text(message,t.regular(),width-6,true,size);
+        const auto count = std::min<std::size_t>(2,lines.size());
+        for (std::size_t i=0; i<count; ++i) {
+            const auto part = message.substr(lines[i].start,lines[i].end-lines[i].start);
+            const auto x = left+(width-t.width(part,size))*.5f;
+            caption(part,x,foot+(i+(2-count)*.5f)*(size+2),width-4,color);
+        }
+    };
+    if (!remote) {
+        if (copied_until_>0 && GetTime()>copied_until_) {
+            form_.feedback.clear();
+            copied_until_=0;
+        }
+        const auto folder_field = [&](float at, std::string& path, int id) {
+            float span = width;
+#ifndef AGENT_WORLD_PORTABLE
+            const float browse = narrow ? 92.f : 132.f;
+            span -= browse+gap;
+            if (action({right-browse,at,browse,row},"Browse...")) {
+                if (auto chosen = desktop::choose_project(true); !chosen.empty()) {
+                    path = path_utf8(chosen);
+                    form_.feedback.clear();
+                    focus_=0;
+                }
+            }
+#endif
+            edit({left,at,span,row},path,narrow?"Full project path":"Paste an absolute project path",id);
+        };
+        const auto status = [&](Provider source) -> std::string {
+            if (restricted) return "Private";
+            return setup::wizard::observer_hint(snapshot,source,now_ms());
+        };
+        const auto status_color = [](const std::string& value) {
+            return value=="Island ready" ? green : value=="Private" ||
+                  value=="No recent activity" || value=="No activity yet" ? lilac : gold;
+        };
+        if (home) {
+            hint("Show activity on your islands",y,cream);
+            const float line_h = small?21:30;
+            const float card = (room-line_h*2-gap*4)/3;
+            const auto choice = [&](float at, Tab page, const char* label, const char* description,
+                                    const std::string& state, Color tint) {
+                Rectangle r{left,at,width,card};
+                const bool enabled = form_.permits(page);
+                const bool hot = enabled && over(r);
+                cut(r,hot ? hover : well,6);
+                cut({left,at+3,4,card-6},enabled ? tint : line,1);
+                const float mid = at+card*.5f;
+                const float x = left+(narrow?14:76);
+                if (!narrow) {
+                    if (page==Tab::plugin) signal({left+18,mid-16},3);
+                    else if (page==Tab::hermes)
+                        portraits_.draw({left+14,mid-26,52,52},generated_look("Hermes"),false);
+                    else {
+                        cut({left+23,mid-16,34,32},tile);
+                        for (int k=-1;k<=1;++k) {
+                            DrawRectangleRec({left+29,mid+k*8-1,22,2},lilac);
+                            cut({left+(k?31.f:43.f),mid+k*8-3,6,6},gold,1);
+                        }
+                    }
+                }
+                const auto offset = small ? 20.f : 26.f;
+                const auto sw = t.width(state,size);
+                const float end = right-(enabled?36:16);
+                t.text(label,{x,mid-offset},small||narrow?21:26,enabled?cream:lilac,true,end-x-sw-10);
+                caption(state,end-sw,mid-offset+3,sw+2,page==Tab::connect ?
+                        (link&&!restricted?green:lilac) : status_color(state));
+                caption(description,x,mid+(small?3:6),end-x,lilac);
+                if (enabled) arrow(right-18,mid,1,hot?gold:tint);
+                if (hot && click) enter(page);
+            };
+            const float first = y+line_h;
+            choice(first,Tab::hermes,"Hermes","Use task folders or one fixed island.",status(Provider::hermes),sky);
+            choice(first+card+gap,Tab::plugin,"OpenClaw","Map a local agent to a project folder.",status(Provider::openclaw),coral);
+            hint("Optional controls",first+2*card+gap*3,cream);
+            choice(first+2*card+gap*4+line_h,Tab::connect,"OpenClaw controls",
+                   restricted ? "Full map visibility is required for controls." : "Chat, review requests or manage agents.",
+                   restricted?"Private":retry?"Check pairing":link?"Connected":"Not paired",gold);
+            feedback(restricted?"Map privacy is on. Local setup starts with blank folders." :
+                     narrow?"No login needed. Activity covers 15 minutes." :
+                     "Map setup needs no login. Activity reflects the last 15 minutes.",lilac);
+            return;
+        }
+
+        const bool hermes = tab_==Tab::hermes;
+        const auto activity = status(hermes ? Provider::hermes : Provider::openclaw);
+        const float step = (room-row)/6.f;
+        const float inset_y = small ? 17 : 23;
+        const auto section = [&](const std::string& label, float at) {
+            t.text(label,{left,at},small||narrow?19:24,cream,true,width);
+        };
+        if (hermes) {
+            section("1   Choose an island",y);
+            const auto option = [&](float x, bool fixed, const char* label) {
+                const Rectangle r{x,y+step*.75f,half,row};
+                const bool chosen = form_.fixed==fixed;
+                cut(r,chosen?tile:over(r)?hover:well);
+                centered(t,r,label,chosen?gold:lilac,narrow?18:21);
+                if (chosen) DrawRectangleRec({r.x+3,r.y+row-3,r.width-6,3},gold);
+                if (click && over(r) && !chosen) {
+                    form_.fixed=fixed;
+                    focus_=fixed?9:0;
+                    caret_=form_.hermes_project.size();
+                    selected_=false;
+                    form_.feedback.clear();
+                }
+            };
+            option(left,false,"Use task folder");
+            option(left+half+gap,true,"One fixed folder");
+            if (form_.fixed) {
+                hint("Project folder for this Hermes Gateway profile",y+step*2.53f-inset_y);
+                folder_field(y+step*2.53f,form_.hermes_project,9);
+            } else {
+                hint("Each task appears on its own project island.",y+step*1.96f);
+                hint("Using Hermes Gateway? Choose One fixed folder.",y+step*2.58f);
+            }
+            section("2   Add hooks to Hermes",y+step*3.6f);
+            hint("Merge the copied hooks into your profile's config.yaml.",y+step*4.4f);
+            if (action({left,y+step*5.2f,width,row},form_.fixed?"Copy fixed hooks":"Copy auto hooks",true,green))
+                copy_setup(0);
         } else {
-            Rectangle r{left+step*i,box.y+(small?41:55),step-4,small?32.f:39.f};
+            const float copy = narrow?138:196;
+            section("1   Link the plugin",y+3);
+            if (action({right-copy,y,copy,row},"Copy command")) copy_setup(1);
+            hint("Run the command on your local OpenClaw host.",y+row+gap);
+            section("2   Map an agent",y+step*1.7f);
+            const auto folder = y+step*3.04f;
+            const auto identity = y+step*4.68f;
+            hint("Project folder",folder-inset_y);
+            folder_field(folder,form_.project,5);
+            caption("Agent ID",left,identity-inset_y,half,lilac);
+            caption(locked && !restricted ? "Gateway ID (paired)" : "Gateway ID",left+half+gap,identity-inset_y,half,lilac);
+            edit({left,identity,half,row},form_.agent,"main",6,false,120);
+            if (!restricted && locked) {
+                form_.gateway = access_.gateway_id;
+                caption(form_.gateway,left+half+gap+5,identity+(row-size)*.5f,half-10);
+            } else {
+                edit({left+half+gap,identity,half,row},form_.gateway,"local",2,false,128);
+                if (!restricted) access_.gateway_id = form_.gateway;
+            }
+            section("3   Update OpenClaw",base+3);
+            if (!narrow && !small && width>610) {
+                caption("Paste under plugins.entries.agent-world.config",left+2,base+24,width-copy-gap,lilac);
+            }
+            if (action({right-copy,base,copy,row},"Copy config",true,green)) copy_setup(2);
+        }
+        if (!form_.feedback.empty()) feedback(form_.feedback,gold);
+        else if (restricted) feedback("Map privacy is on. Activity and saved paths stay hidden.",lilac);
+        else {
+            const auto label = "Last 15 min  /  "+activity;
+            const std::string tip = hermes?"Restart Hermes and run a task to check activity." :
+                                           "Enable the plugin, restart OpenClaw and run a task.";
+            caption(label,left+(width-t.width(label,size))*.5f,foot,width-4,status_color(activity));
+            caption(tip,left+(width-t.width(tip,size))*.5f,foot+size+2,width-4,lilac);
+        }
+        return;
+    }
+    if (show_tabs) {
+        const std::string tabs[]{"Connection","Chats",narrow ? "Review" :
+            requests_.rows.empty() ? "Approvals" : "Approvals " + std::to_string(requests_.rows.size()),"Agents"};
+        for (int i=0;i<4;++i) {
+            const auto tab = static_cast<Tab>(static_cast<int>(Tab::connect)+i);
+            const float step = (width+4)/4;
+            Rectangle r{left+step*i,box.y+(small?41:60),step-4,small?30.f:37.f};
             cut(r,tab==tab_?tile:over(r)?hover:well);
             centered(t,r,tabs[i],tab_==tab ? gold : lilac,narrow?17:21);
             if (tab==tab_) DrawRectangleRec({r.x+3,r.y+r.height-3,r.width-6,3},gold);
-            if (click && over(r) && tab!=tab_) enter(tab);
+            if (click && over(r) && tab!=tab_) { enter(tab); return; }
         }
     }
-    const auto link = play_online() || admin_online();
     const auto configure = [&] {
-        hint("Connect to OpenClaw to use this feature.",y+13);
-        if (action({left,y+49,152,40},"Choose access",true,gold)) enter(Tab::connect);
+        const std::string grant = tab_==Tab::agents ? "Manage agents" :
+                                  tab_==Tab::chats ? "Chats and runs" : "Approvals";
+        hint(grant + " is unavailable on this connection.",y+6,cream);
+        hint(locked ? "Disconnect and pair again with this permission." : "Pair OpenClaw and select this permission.",y+34);
+        if (action({left+(width-200)*.5f,y+72,200,row},"View connection",true,gold)) enter(Tab::connect);
     };
     const auto list = [&](const std::vector<GatewayRow>& rows, float at, float height, const char* empty) {
         const float step = small ? 40.f : 51.f;
@@ -469,70 +647,54 @@ void GatewayPanel::draw(Rectangle body, const Typography& t, bool interactive,
         if (full>area.height)
             cut({area.x+area.width-7,area.y+area.height*scroll_/full,4,area.height*area.height/full},gold,0);
     };
-    const float row = small ? 30 : 40;
-    const float gap = small ? 5 : 9;
-    const float half = (width-gap)/2;
-    const float base = y+room-row;
-    const bool locked = play_.status=="pairing" || admin_.status=="pairing" ||
-        play_.status=="lost" || admin_.status=="lost" || link;
-    if (tab_ == Tab::watch) {
-        const float step = (room-row)/6;
-        const auto now = now_ms();
-        const auto status = [&](const char* name, Provider source, float at, Color color) {
-            hint(std::string(name) + "  /  " + setup::wizard::observer_hint(snapshot,source,now),at,color);
-        };
-        status("Hermes Agent",Provider::hermes,y,sky);
-        const float copy = narrow ? 145.f : 185.f;
-        const float top = y+step*.75f;
-        edit({left,top,width-copy-gap,row},hermes_project_,"Gateway project folder",9);
-        if (action({right-copy,top,copy,row},hermes_project_.empty() ? "Copy auto hooks" : "Copy fixed hooks"))
-            copy_setup(0);
-        status("OpenClaw",Provider::openclaw,y+step*2,coral);
-        edit({left,y+step*2.8f,width,row},project_,"Absolute project folder",5);
-        edit({left,y+step*4,half,row},watch_agent_,"Agent ID",6,false,120);
-        if (locked) t.text(access_.gateway_id,{left+half+gap,y+step*4+5},17,lilac,false,half);
-        else edit({left+half+gap,y+step*4,half,row},access_.gateway_id,"Gateway ID",2,false,128);
-        if (!small) hint("Use a local Gateway. Enter the agent ID on the left and Gateway ID on the right.",y+step*5);
-        if (action({left,base,half,row},"Copy install command")) copy_setup(1);
-        if (action({left+half+gap,base,half,row},"Copy plugin config")) copy_setup(2);
-    } else if (tab_ == Tab::connect) {
-        if (!locked) {
-            const float step = (room-row)/6;
-            const auto split = width*.68f;
-            hint("Gateway URL",y,cream);
-            t.text("Gateway ID",{left+split+3,y},small || narrow ? 14:17,cream);
-            if (step*1.15f-row>22) {
-                hint("Gateway token or password",y+step*1.85f-24,cream);
-                hint("Remember this device",y+step*3-24,cream);
-                hint("Access for this game",y+step*4.15f-24,cream);
-            }
-            edit({left,y+step*.7f,split-gap,row},access_.url,"ws://127.0.0.1:18789",1);
-            edit({left+split,y+step*.7f,width-split,row},access_.gateway_id,"ID",2,false,128);
-            edit({left,y+step*1.85f,width,row},access_.token,step*1.15f-row>22 ? "Leave blank to unlock a saved pairing" : "Gateway token or password",3,true);
-            edit({left,y+step*3,width,row},access_.passphrase,
-                 narrow ? "Local passphrase, optional" : "Optional local passphrase to save this device (12+ characters)",4,true);
-            const float slot=(width+gap)/3;
-            const auto check = [&](int i, const char* label, bool& value) {
-                const Rectangle r{left+i*slot,y+step*4.15f,slot-gap,row};
-                plate(r,over(r)?hover:value?tile:well,value?green:line,false);
-                const float cx=r.x+(narrow?10:18), cy=r.y+row/2;
-                cut({cx-6,cy-6,12,12},value?green:line,2);
-                cut({cx-4,cy-4,8,8},well,1);
-                if (value) gem(cx,cy,green);
-                t.text(label,{cx+11,cy-10},narrow?17:20,value?green:cream,true,r.width-(narrow?25:35));
-                if (over(r) && click && idle) value=!value;
+    if (tab_ == Tab::connect) {
+        if (!locked && !credentials_) {
+            centered(t,{left,y,width,small?20.f:28.f},"1 of 2    Choose what the game can do",cream,small?19:23);
+            const float start = y+(small?23:36);
+            const float step = (base-start)/3;
+            const auto grant = [&](int index, const char* label, const char* detail, bool& value) {
+                const Rectangle r{left,start+step*index,width,step-gap};
+                const bool hit = idle && over(r);
+                cut(r,hit?hover:value?tile:well);
+                const float mid = r.y+r.height/2;
+                const float x = left+(narrow?33:51);
+                const float check = left+(narrow?16:25);
+                cut({check-8,mid-8,16,16},value?green:line,2);
+                cut({check-6,mid-6,12,12},well,1);
+                if (value) gem(check,mid,green);
+                t.text(label,{x,mid-(small?19:25)},small?20:24,value?green:cream,true,right-x-10);
+                caption(detail,x,mid+3,right-x-6,lilac);
+                if (hit && click) value=!value;
             };
-            check(0,narrow?"Chats":"Chats and runs",access_.chats);
-            check(1,"Approvals",access_.approvals);
-            check(2,narrow?"Manage":"Manage agents",access_.manage);
-            hint(access_.manage ? (narrow ? "Manage requires admin, including settings access." :
-                "Management uses a separate admin device. Its permission also covers settings.") :
-                access_.chats ? (narrow ? "Write access includes tool invocation." :
-                "Chat needs read and write. Gateway write access also permits tool invocation.") :
-                (narrow ? "Blank passphrase keeps pairing in memory." :
-                "Leave the passphrase blank for this session only. Watching uses no credentials."), y+step*5.35f, gold);
-            if (action({left,base,width,row},busy() ? "Connecting..." : "Pair with OpenClaw",
-                   idle && !access_.gateway_id.empty() && (access_.manage || access_.approvals || access_.chats),green)) {
+            grant(0,"Chats and runs",narrow?"Read and write. Write also allows tool calls." :
+                  "Send and steer chats. Write access also allows tool calls.",access_.chats);
+            grant(1,"Approvals","Allow or deny individual tool requests.",access_.approvals);
+            grant(2,"Manage agents",narrow?"Separate admin device with settings access." :
+                  "Create, rename or remove agents. Admin also grants settings access.",access_.manage);
+            const bool chosen = access_.chats || access_.approvals || access_.manage;
+            if (action({left,base,width,row},"Next  /  Gateway details",idle && chosen,green)) {
+                credentials_ = true;
+                notice_.clear();
+            }
+        } else if (!locked) {
+            const auto split = width*.64f;
+            const float step = (base-y)/4;
+            const float offset = small?17:24;
+            centered(t,{left,y,width,small?20.f:28.f},"2 of 2    Connect to your OpenClaw Gateway",cream,small?19:23);
+            const float url_y = y+step*1.38f-row;
+            caption("Gateway URL", left, url_y-offset,split-gap,lilac);
+            caption("Gateway ID",left+split,url_y-offset,width-split,lilac);
+            edit({left,url_y,split-gap,row},access_.url,"ws://127.0.0.1:18789",1);
+            edit({left+split,url_y,width-split,row},access_.gateway_id,"local",2,false,128);
+            form_.gateway = access_.gateway_id;
+            hint("Gateway token or password",url_y+step-offset);
+            edit({left,url_y+step,width,row},access_.token,"Leave blank for a saved pairing",3,true);
+            hint("Save or unlock this device (optional)",url_y+step*2-offset);
+            edit({left,url_y+step*2,width,row},access_.passphrase,
+                 "Local passphrase, 12+ characters",4,true);
+            const bool ready = !access_.gateway_id.empty() && !access_.url.empty() &&
+                               (access_.manage || access_.approvals || access_.chats);
+            if (action({left,base,width,row},busy() ? "Connecting..." : "Pair with OpenClaw",idle && ready,green)) {
                 notice_.clear();
                 if (access_.chats || access_.approvals) player_.connect(access_);
                 if (access_.manage) manager_.connect(access_);
@@ -540,59 +702,62 @@ void GatewayPanel::draw(Rectangle body, const Typography& t, bool interactive,
                 access_.passphrase.clear();
                 focus_=0;
             }
+        } else if (confirm_forget_) {
+            hint("Forget this pairing on this device?",y,cream);
+            hint("This disconnects and removes saved local keys.",y+31);
+            hint("Revoke the device separately in OpenClaw.",y+59);
+            if (action({left,base,half,row},"Cancel",idle)) confirm_forget_ = false;
+            if (action({left+half+gap,base,half,row},"Forget pairing",idle,coral)) {
+                if (access_.chats || access_.approvals) player_.send("forget");
+                if (access_.manage) manager_.send("forget");
+                confirm_forget_ = credentials_ = false;
+                notice_.clear();
+            }
         } else {
-            const float step = (room-row)/6;
             hint(access_.gateway_id + "   /   " + access_.url,y,cream);
+            const float start = y+(small?21:34);
+            const float step = (base-row-gap-start)/2;
             const auto info = [&](const GatewayEvent& e, bool active, std::string label, float at) {
-                if (!small) {
-                    cut({left,at-15,width,step*1.6f},well);
-                    const auto center=at-15+step*.8f;
-                    portraits_.draw({left+10,center-32,64,64},generated_look(label),label=="Management");
-                    t.text(label,{left+85,at+3},24,cream,true,width-240);
-                    const std::string info=active ? e.saved ? "Encrypted pairing saved on this device" :
-                        e.status=="connected" ? "Paired for this session" : e.text : "Access disabled";
-                    t.text(info,{left+85,at+35},15,lilac,false,width-214);
-                    if (e.request.empty()) {
-                        const auto color=!active ? lilac : e.status=="connected" ? green : gold;
-                        centered(t,{right-141,at+11,130,31},!active ? "Off" : e.status=="connected" ? "Connected" : e.status,color);
-                    } else if (action({right-120,at+11,108,34},"Copy ID")) SetClipboardText(e.request.c_str());
-                    if (!e.request.empty()) t.text(e.request,{left+85,at+55},13,gold,false,width-94);
-                    return;
-                }
-                if (!active) { hint(label+"   /   Off",at); return; }
-                if (e.request.empty())
-                    hint(label+"   /   "+e.status+(e.saved?"   /   Saved":""),at,e.status=="connected"?green:gold);
-                else {
-                    t.text(label+"   /   Approve in OpenClaw",{left,at},15,gold);
-                    if (action({right-98,at-4,98,27},"Copy ID")) SetClipboardText(e.request.c_str());
-                    t.text(e.request,{left,at+23},15,cream,false,width);
+                const bool pending = active && !e.request.empty();
+                const bool online = active && e.status=="connected";
+                cut({left,at,width,step-gap},well);
+                const auto mid = at+(step-gap)*.5f;
+                const auto x = left+(narrow?9:17);
+                const auto end = right-(pending?105:13);
+                const std::string state = !active?"Off":online?"Connected":pending?"Approve in OpenClaw":
+                    e.status=="lost"?"Connection lost":e.status=="failed"||e.status=="exited"?"Failed":"Connecting";
+                t.text(label,{x,mid-(small?20:27)},small||narrow?18:23,cream,true,end-x-4);
+                const std::string detail = online ? (e.saved?"Connected with a saved device":"Connected for this session") :
+                                    pending ? "Request  " + e.request : state;
+                caption(detail,x,mid+2,end-x,online?green:active?gold:lilac);
+                if (pending && action({right-98,mid-row/2,90,row},"Copy ID")) {
+                    SetClipboardText(e.request.c_str());
+                    notice_="Copied. Check the request in OpenClaw before approving.";
                 }
             };
             info(play_,access_.chats || access_.approvals,
-                 access_.chats ? (access_.approvals?"Chats + approvals":"Chats") : "Approvals",y+step*.9f);
-            info(admin_,access_.manage,"Management",y+step*2.8f);
-            if (idle && (play_.status=="pairing" || admin_.status=="pairing" ||
-                         play_.status=="lost" || admin_.status=="lost")) {
+                 access_.chats ? (access_.approvals?"Chats and approvals":"Chats and runs") : "Approvals",start);
+            info(admin_,access_.manage,"Manage agents",start+step);
+            if (retry) {
                 if (action({left,base-row-gap,width,row},"Retry pairing",idle,gold)) {
                     if (play_.status=="pairing" || play_.status=="lost") player_.send("retry");
                     if (admin_.status=="pairing" || admin_.status=="lost") manager_.send("retry");
                 }
             } else {
-                hint("Disconnect to change access. Revoke devices in OpenClaw.",base-25);
+                hint("Disconnect to change permissions.",base-row-gap+5);
             }
-            const bool disconnect = action({left,base,half,row},"Disconnect",idle);
-            const bool forget = action({left+half+gap,base,half,row},"Forget locally",idle,coral);
-            if (disconnect || forget) {
-                const auto op = forget?"forget":"close";
-                if (access_.chats || access_.approvals) player_.send(op);
-                if (access_.manage) manager_.send(op);
+            if (action({left,base,half,row},"Disconnect",idle)) {
+                if (access_.chats || access_.approvals) player_.send("close");
+                if (access_.manage) manager_.send("close");
+                credentials_ = false;
                 notice_.clear();
             }
+            if (action({left+half+gap,base,half,row},"Forget locally...",idle,coral)) confirm_forget_=true;
         }
     } else if (tab_ == Tab::agents) {
         if (!admin_online()) configure();
         else if (edit_ == Edit::none) {
-            hint("Choose an agent to rename or remove",y);
+            hint("Select an agent to rename it or review removal.",y);
             auto id = list(managed_.agents,y+27,room-33-row,"No agents found.");
             if (action({left,base,half,row},"Refresh",idle)) manager_.send("refresh");
             if (action({left+half+gap,base,half,row},"Create agent",idle,green)) {
@@ -627,7 +792,7 @@ void GatewayPanel::draw(Rectangle body, const Typography& t, bool interactive,
     } else if (tab_ == Tab::approvals) {
         if (!play_online() || !access_.approvals) configure();
         else if (review_.id.empty()) {
-            hint("Pending tool requests",y);
+            hint("Choose a tool request to review before deciding.",y);
             auto id = list(requests_.rows,y+29,room-37-row,"No requests to review.");
             if (!id.empty()) player_.send("review",id);
             if (action({left,base,width,row},"Refresh",idle)) player_.send("refresh");
@@ -654,7 +819,7 @@ void GatewayPanel::draw(Rectangle body, const Typography& t, bool interactive,
             }
             review_content({left,y+height,width,room-row-gap-height});
             const float slot = (width+gap)/3;
-            if (action({left,base,slot-gap,row},"Back",idle)) {review_ = {}; scroll_=0;}
+            if (action({left,base,slot-gap,row},"Later",idle)) {review_ = {}; scroll_=0;}
             if (action({left+slot,base,slot-gap,row},"Deny",idle && seconds>0 && review_.deny,coral))
                 player_.send("decide",review_.id,"deny");
             if (action({left+slot*2,base,slot-gap,row},"Allow once",idle && seconds>0 && !details_ && review_.allow,green))
@@ -663,12 +828,12 @@ void GatewayPanel::draw(Rectangle body, const Typography& t, bool interactive,
     } else if (!play_online() || !access_.chats) configure();
     else {
         if (agent_.empty()) {
-            hint("Choose an OpenClaw agent",y);
+            hint("Select an agent to open or start a chat.",y);
             const auto id=list(roster_.agents,y+30,room-row-36,"No agents available.");
             if (!id.empty()) {agent_=id; scroll_=0;}
             if (action({left,base,width,row},"Refresh",idle)) player_.send("refresh");
         } else {
-            if (action({left,y,90,row},"Agents",idle)) clear_chat();
+            if (action({left,y,90,row},"All agents",idle)) clear_chat();
             t.text(agent_,{left+107,y+6},18,coral,true,width-118);
             std::vector<GatewayRow> rows;
             for (const auto& item:roster_.sessions)
@@ -680,13 +845,15 @@ void GatewayPanel::draw(Rectangle body, const Typography& t, bool interactive,
             if (action({left+half+gap,base,half,row},"New chat",idle,green)) open_chat_=player_.send("new",agent_);
         }
     }
-    const auto tip = tab_==Tab::watch ? "Hermes Gateway? Set one project folder per profile." :
-        tab_==Tab::chats ? "Select an existing chat or start a new one." :
+    const auto tip = tab_==Tab::chats ? "Select an existing chat or start a new one." :
         tab_==Tab::approvals ? "Decisions apply to this request only." :
         tab_==Tab::agents ? "OpenClaw manages settings and access policies." :
-        "Each permission is optional. Watching works independently.";
-    hint(busy() ? "Waiting for OpenClaw..." : notice_.empty() ? tip : notice_,foot+3,
-         notice_.empty() ? lilac : gold);
+        retry ? "Approve the device in OpenClaw, then retry pairing." :
+        locked ? "Disconnect ends this session. Forget also removes local keys." :
+        credentials_ ? "Leave the local passphrase blank for this session only." :
+        "Select at least one permission. You can change these by reconnecting.";
+    feedback(busy() ? "Waiting for OpenClaw..." : notice_.empty() ? tip : notice_,
+             notice_.empty() ? lilac : gold);
 }
 
 } // namespace agent_world::viewer

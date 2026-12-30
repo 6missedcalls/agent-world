@@ -39,13 +39,13 @@ sources:
 
 # Hermes Agent and OpenClaw integration
 
-Choose **Hermes + OpenClaw** on first launch or in **Settings → Connections**. From the map, press **G** or click **Gateways**. **Watch** provides local setup snippets for Hermes Agent and OpenClaw. Merge these into the provider profile you want to observe. The game never edits either configuration. The [local relay](./relay.md) shows leads and their direct workers on project islands. Codex and Claude Code still use **Settings → Connections**.[^panel][^relay]
+Choose **Hermes + OpenClaw** on first launch or in **Settings → Connections**. From the map, press **G** or click **Connections**. Choose **Hermes** or **OpenClaw** for local setup and copy the instructions for that provider. Merge these into the provider profile you want to observe. The game never edits either configuration. The [local relay](./relay.md) shows leads and their direct workers on project islands. Codex and Claude Code still use **Settings → Connections**.[^panel][^relay]
 
-Watch shows the project result from each provider’s most recent hook in the last 15 minutes. A copied command or a paired device alone leaves the status at **No activity yet**. Start a task in a local project to confirm delivery. A home directory, filesystem root or temporary workspace stays off the map. Observer events never satisfy a Codex or Claude Code test. Restore full map visibility before opening setup paths or the unfiltered Gateway roster.[^panel][^relay]
+Connections shows the project result from each provider’s most recent hook in the last 15 minutes. A copied command or a paired device alone leaves the status at **No activity yet**. Start a task in a local project to confirm delivery. A home directory, filesystem root or temporary workspace stays off the map. Observer events never satisfy a Codex or Claude Code test. While islands are hidden, Solo is active or visibility is locked, setup starts with blank folders. Choose a folder on Mac or paste its full path. Saved paths, activity, pairing, remote lists and approval counts stay private. Restore full map visibility to use remote controls.[^panel][^relay]
 
 ## Choose your access
 
-Watching works without a Gateway login. To control OpenClaw, open **Connect** and choose any combination of the three permissions. All start off. Use a current patched Node.js installation for the optional Gateway helpers. The desktop app must be able to find `node`. The local tests used Node.js 24.24.0.[^pipes][^bridge]
+Watching works without a Gateway login. To control OpenClaw, open **OpenClaw controls** and choose any combination of the three permissions. All start off. Use a current patched Node.js installation for the optional Gateway helpers. The desktop app must be able to find `node`. The local tests used Node.js 24.24.0.[^pipes][^bridge]
 
 | Choice | Game behavior | Access required |
 | --- | --- | --- |
@@ -90,9 +90,9 @@ On macOS, start `"build-check/Agent World.app/Contents/MacOS/Agent World" --stat
 
 ### Hermes Agent
 
-For **Hermes Gateway**, enter an absolute project folder in the Hermes row of **Watch**, then choose **Copy fixed hooks**. A Gateway can report its own installation folder even for a CLI task started elsewhere. Fixed hooks append the project path to every command, so the lead and workers from this profile share one island. Use separate profiles for different fixed projects. The OpenClaw folder is independent.[^panel][^wire][^hermes]
+For **Hermes Gateway**, choose **Hermes → One fixed folder** and enter an absolute project folder, then choose **Copy fixed hooks**. A Gateway can report its own installation folder even for a CLI task started elsewhere. Fixed hooks append the project path to every command, so the lead and workers from this profile share one island. Use separate profiles for different fixed projects. The OpenClaw folder is independent.[^panel][^wire][^hermes]
 
-When hooks already report the project folder, leave the field blank and choose **Copy auto hooks**. The game resolves the nearest Git root and excludes home and filesystem roots. Merge the entries into `hooks` in `config.yaml`. For the manual example below, replace the Python interpreter, adapter, compiled relay and initialized state folder. To pin the profile manually, append a quoted absolute project folder after the state folder.[^wire][^hermes]
+When hooks already report the project folder, select **Use task folder** and choose **Copy auto hooks**. The game resolves the nearest Git root and excludes home and filesystem roots. Merge the entries into `hooks` in `config.yaml`. For the manual example below, replace the Python interpreter, adapter, compiled relay and initialized state folder. To pin the profile manually, append a quoted absolute project folder after the state folder.[^wire][^hermes]
 
 ```yaml
 hooks:
@@ -112,7 +112,7 @@ Review each hook in the intended profile with `hermes hooks list` and `hermes ho
 
 ### OpenClaw
 
-In a disposable local Gateway, review `integrations/openclaw`, then link that plugin directory with `openclaw plugins install -l ./integrations/openclaw`. Use a trusted copy. Local edits change code that runs inside the Gateway. The plugin declares `activation.onCapabilities` for hooks. Set the following under `plugins.entries.agent-world.config` in OpenClaw. Leave conversation access disabled. Each mapped agent uses one explicit project folder. Choose a distinct stable `gatewayId` for every Gateway.[^manifest][^openclaw]
+Select **OpenClaw** and choose **Copy command**. In a disposable local Gateway, review `integrations/openclaw`, then link that plugin directory with `openclaw plugins install -l ./integrations/openclaw`. Use a trusted copy. Local edits change code that runs inside the Gateway. The plugin declares `activation.onCapabilities` for hooks. Choose a project folder, check the agent and Gateway IDs, then choose **Copy config**. Merge the result under `plugins.entries.agent-world.config` in OpenClaw. Leave conversation access disabled. Each mapped agent uses one explicit project folder. Choose a distinct stable `gatewayId` for every Gateway.[^manifest][^openclaw]
 
 ```json
 {
@@ -127,14 +127,14 @@ Enable the plugin in the test profile and inspect registration with `openclaw pl
 
 ## Pair OpenClaw
 
-1. In **Gateways → Connect**, enter the Gateway URL and the same Gateway ID used in the observer plugin. Use `ws://127.0.0.1:18789` for the default local service, or `wss://` for a remote service. Keep credentials out of the URL. The optional local observer still needs access to the relay and the game state folder.[^handshake][^panel]
+1. In **Connections → OpenClaw controls**, choose permissions, click **Next** and enter the Gateway URL and the same Gateway ID used in the observer plugin. Use `ws://127.0.0.1:18789` for the default local service, or `wss://` for a remote service. Keep credentials out of the URL. The optional local observer still needs access to the relay and the game state folder.[^handshake][^panel]
 2. Enter the Gateway token or password when the server requires one. Leave the **local passphrase** blank for this game session only. To remember a device, enter a separate passphrase of at least 12 characters. The helper uses scrypt and AES-256-GCM to save its private key and device token under `gateway-devices` in the state directory. The original Gateway credential stays out of the file. To reconnect, use the same endpoint, permissions and passphrase with the Gateway token field empty.[^handshake]
-3. Select permissions and click **Pair with OpenClaw**. If the Gateway requires review, use **Copy ID**. Check each request and its scopes on the Gateway host before using `openclaw devices approve <request-id>`. Choose **Retry pairing** in the game. Management may have a second request.[^client][^panel]
+3. Click **Pair with OpenClaw**. If the Gateway requires review, use **Copy ID**. Check each request and its scopes on the Gateway host before using `openclaw devices approve <request-id>`. Choose **Retry pairing** in the game. Management may have a second request.[^client][^panel]
 4. **Disconnect** ends the connections and clears OpenClaw drafts. **Forget locally** also removes the encrypted devices unlocked for this connection. Revoke device access separately in OpenClaw. The observer keeps working until you remove its hooks.[^bridge][^panel]
 
 ## Chat with a character
 
-Click a paired OpenClaw lead on the island. Its existing session opens in the same conversation panel as other characters, with the transcript, voice input, prompt editor and expand control. To start a new conversation, use **Gateways → Chats**, choose the agent and click **New chat**. OpenClaw owns the history. Local file and skill pickers are unavailable for remote chats.[^chat][^panel]
+Click a paired OpenClaw lead on the island. Its existing session opens in the same conversation panel as other characters, with the transcript, voice input, prompt editor and expand control. To start a new conversation, use **OpenClaw controls → Chats**, choose the agent and click **New chat**. OpenClaw owns the history. Local file and skill pickers are unavailable for remote chats.[^chat][^panel]
 
 The observer and the paired helper compute the same session tag from the Gateway ID, agent ID, routing key and physical session ID. The helper checks the selected chat against live history, including sessions beyond the first page. A worker, a replaced chat or a short display ID cannot redirect a prompt. Select the chat again after a disconnect. The relay database receives no Gateway secrets, approval bodies or chat transcripts.[^identity][^bridge][^relay]
 
@@ -142,7 +142,7 @@ The observer and the paired helper compute the same session tag from the Gateway
 
 ## Review a tool request
 
-Click **Review** on the map or in chat, or open **Gateways → Approvals**. Select a request to read what will happen, who asked, the destination or command, warnings, supporting evidence and time remaining. The game turns structured evidence into labeled fields and keeps the literal command visible. **Details** shows request IDs, timing and source metadata. Use **Back** to leave a decision pending.[^panel][^reviews]
+Click **Review** on the map or in chat, or open **OpenClaw controls → Approvals**. Select a request to read what will happen, who asked, the destination or command, warnings, supporting evidence and time remaining. The game turns structured evidence into labeled fields and keeps the literal command visible. **Details** shows request IDs, timing and source metadata. Use **Later** to leave a decision pending.[^panel][^reviews]
 
 **Allow once** and **Deny** are available only when the Gateway permits them. Ongoing grants and external confirmations must be approved in OpenClaw. The helper reloads the request with its evidence before deciding. It rejects changed or expired requests and reports the recorded result if someone else answered first.[^approvals][^controls][^bridge]
 

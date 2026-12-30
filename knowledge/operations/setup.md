@@ -104,7 +104,7 @@ After connecting, start a **new session in a project folder** and send a prompt.
 | Hook received | A real event reached the world. Home folders, filesystem roots and temporary Codex workspaces stay off the map. Open a local project and start a task there. |
 | Your island is ready | At least one selected tool sent activity from a project eligible for display. Each tool has its own result. |
 
-For Hermes Agent and OpenClaw, choose **Hermes + OpenClaw** to open [Watch](../architecture/observer-integrations.md). You can use these tools without installing either Codex or Claude Code. Copy and review the local provider setup, then start a task. Each observer reports its own activity. Gateway pairing is optional.
+For Hermes Agent and OpenClaw, choose **Hermes + OpenClaw** to open [local activity setup](../architecture/observer-integrations.md). You can use these tools without installing either Codex or Claude Code. Copy and review the local provider setup, then start a task. Each observer reports its own activity. Gateway pairing is optional.
 
 ### Check a missing connection
 

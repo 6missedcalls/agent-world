@@ -31,12 +31,12 @@ std::filesystem::path title_font() {
     return file ? file.fileSystemRepresentation : "";
 }
 
-std::filesystem::path choose_project() {
+std::filesystem::path choose_project(bool mapping) {
     NSOpenPanel* dialog = [NSOpenPanel openPanel];
     dialog.canChooseDirectories = YES;
     dialog.canChooseFiles = NO;
     dialog.allowsMultipleSelection = NO;
-    dialog.prompt = @"Add Project";
+    dialog.prompt = mapping ? @"Choose Folder" : @"Add Project";
     if ([dialog runModal] != NSModalResponseOK || !dialog.URL.fileSystemRepresentation) return {};
     return dialog.URL.fileSystemRepresentation;
 }

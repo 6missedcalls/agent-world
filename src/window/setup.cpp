@@ -18,7 +18,7 @@ void Window::setup_frame(bool interactive, bool live_resize, float time) {
             scene_.sync(sample_->islands(), {}, true, time);
             interactive = false;  // Consume the click that opened the sample.
         } else if (!wizard_.active()) {
-            if (wizard_.take_watch()) gateway_.watch();
+            if (wizard_.take_watch()) gateway_.watch(settings_.visibility.restricted());
             // Present the world on dismissal without routing the same input twice.
             render(layout(GetScreenWidth(), GetScreenHeight()), {-1,-1}, time, false, false);
             return;
