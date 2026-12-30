@@ -337,7 +337,7 @@ void CharacterPanel::input_models(Rectangle panel, Vector2 mouse, float wheel) {
 void CharacterPanel::draw_creator(Rectangle panel, Vector2 mouse, Font regular, Font bold) const {
     constexpr const char* hats[] = {"Antenna", "Headset", "Crystal", "Visor", "Horns", "Plume", "Fox ears"};
     constexpr const char* faces[] = {"Bright", "Scanner", "Happy", "Blush"};
-    constexpr const char* outfits[] = {"Bracers", "Scout", "Armor", "Cape", "Scarf", "Lo-fi hoodie",
+    constexpr const char* outfits[] = {"Bracers", "Scout", "Armor", "Cape", "Scarf", "Cozy hoodie",
         "Barista apron", "Gingham baker", "Scarf & pack", "Night courier", "Raincoat"};
     static_assert(std::size(outfits)==Appearance::outfits);
     const Creator layout(panel, editing_);

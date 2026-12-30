@@ -74,11 +74,11 @@ The party bar favors agents with active native children, then working agents, th
 
 ## Change the scene or hatch a companion
 
-Select an island, close chat and the roster, then use **T** or the planet button to cycle through Meadow, Neon 2099, Cozy Lo-fi Café and Tokyo Nights. The selected island sets the sky. Each island retains its own style and companion stage across restarts.[^preferences]
+Select an island, close chat and the roster, then use **T** or the planet button to cycle through Meadow, Neon 2099, Cozy Cafe and Tokyo Nights. The selected island sets the sky. Each island retains its own style and companion stage across restarts.[^preferences]
 
-Free teammates can share a cookie at the café or an umbrella in Tokyo. A rare high-five lands on the first try 95% of the time. Otherwise they glance at each other and try again. Work interrupts a social break. These scenes never create a task, a reply or pet XP.[^night][^motion]
+Free teammates can share a cookie at Cozy Cafe or an umbrella in Tokyo. A rare high-five lands on the first try 95% of the time. Otherwise they glance at each other and try again. Work interrupts a social break. These scenes never create a task, a reply or pet XP.[^night][^motion]
 
-Place a character to get an egg. Every nonempty reply saved for a character on this island contributes one light. At **3** replies click the egg or companion button to hatch a fox in Meadow and the café or a robot in Neon 2099 and Tokyo Nights. At **6** and **9**, click again to give it wings and a crown. After that, choose **Play**. Prompts, errors and hook events alone earn no lights.[^pet]
+Place a character to get an egg. Every nonempty reply saved for a character on this island contributes one light. At **3** replies click the egg or companion button to hatch a fox in Meadow and Cozy Cafe or a robot in Neon 2099 and Tokyo Nights. At **6** and **9**, click again to give it wings and a crown. After that, choose **Play**. Prompts, errors and hook events alone earn no lights.[^pet]
 
 ## Level up your companion
 
@@ -208,5 +208,5 @@ Each confirmed rank uses exactly 999,999 XP. With 1,000,007 lifetime XP, for exa
 [^rewards]: Fox and robot models, wings, tails and fins in `src/pets/companion.cpp`.
 [^behavior]: Flight paths, habitats, reply visits and guide stars in `src/pets/pet_behavior.cpp`.
 [^progress]: Progress bar and hover details in `src/pets/companion_hud.hpp`.
-[^night]: Café and Tokyo scenery, props and gestures in `src/night_islands.cpp`.
+[^night]: Cozy Cafe and Tokyo scenery, props and gestures in `src/night_islands.cpp`.
 [^motion]: Idle break scheduling and interruption in `src/plot_motion.cpp`.

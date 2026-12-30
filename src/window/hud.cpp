@@ -166,9 +166,12 @@ void Window::draw_hud(const WindowLayout& layout, Vector2 mouse) const {
         DrawRectangleRec({x-6,y-7,7,4},cream);
         for (int i=-3;i<=3;++i)
             DrawRectangleRec({x+4*i-2,y-2*i,5,4},neon?rose:gold);
-        if (r.width>50)
-            type_.text(scene_style(island->style).name,{r.x+41,r.y+9},
-                       island->style==IslandStyle::cafe?17:21,cream,true,r.width-46);
+        if (r.width>50) {
+            const auto name = scene_style(island->style).name;
+            const auto span = r.width-46;
+            const auto label = std::min(span,type_.width(name,21,true));
+            type_.text(name,{r.x+41+(span-label)*.5f,r.y+(r.height-21)*.5f},21,cream,true,span);
+        }
     }
     for (const auto& r : {layout.zoom_out,layout.zoom_in,layout.reset}) {
         const float x=r.x+21, y=r.y+21;

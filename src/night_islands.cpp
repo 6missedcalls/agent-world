@@ -519,7 +519,7 @@ void type_at_desk(Performer& actor, float t) {
 } // namespace
 
 const SceneStyle& cafe_style() {
-    static const SceneStyle style{"Cozy Lo-fi Café",
+    static const SceneStyle style{"Cozy Cafe",
                                   night_sky<false>,
                                   scenery<false>,
                                   props<false>,

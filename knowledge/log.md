@@ -4,7 +4,7 @@
 
 - Split [local activity setup](./architecture/observer-integrations.md) from optional OpenClaw pairing. Hidden islands no longer block blank local setup.
 
-- Added [the café and Tokyo](./guide/islands.md) and [wardrobe and motion controls](./guide/characters.md). Existing projects and saved appearances keep their original defaults.
+- Added [Cozy Cafe and Tokyo](./guide/islands.md) and [wardrobe and motion controls](./guide/characters.md). Existing projects and saved appearances keep their original defaults.
 
 - Connected [Hermes and OpenClaw](./architecture/observer-integrations.md) to desktop setup and the shared project diagnostics.
 

@@ -246,7 +246,7 @@ Camera3D camera_at(Vector3 center, float zoom) {
     return {Vector3Add(center,Vector3Scale(axis,distance)),center,{0,1,0},zoom,CAMERA_ORTHOGRAPHIC};
 }
 
-// The café roof and rooftop antennas need headroom above the workstations.
+// The cafe roof and rooftop antennas need headroom above the workstations.
 float framing_height(IslandStyle style) {
     return style == IslandStyle::tokyo ? 1.35f : style == IslandStyle::cafe ? 1.0f : 0.f;
 }
