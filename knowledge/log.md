@@ -2,6 +2,8 @@
 
 ## 2026-12-30
 
+- Added a [Depot CLI check and optional Linux and Mac workflow](./operations/testing.md#test-a-commit-on-depot) for development.
+
 - Avoided a macOS Documents permission request when classifying [projects](./guide/islands.md) in other folders.
 
 - Split [local activity setup](./architecture/observer-integrations.md) from optional OpenClaw pairing. Hidden islands no longer block blank local setup.

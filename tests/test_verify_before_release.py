@@ -1,11 +1,13 @@
 """The local release loop must never turn a partial or flaky run into a pass."""
 from pathlib import Path
+import subprocess
+import tarfile
 import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from script import verify_before_release as gate
+from script import check_depot, verify_before_release as gate
 
 
 @patch("builtins.print", new=lambda *args, **kwargs: None)
@@ -103,3 +105,50 @@ class LocalGate(unittest.TestCase):
         verify.assert_called_with([Path(path).resolve() for path in directories], None)
         with patch("sys.stderr"), self.assertRaises(SystemExit):
             gate.main(directories[:-1])
+
+
+@patch("builtins.print", new=lambda *args, **kwargs: None)
+class DepotTests(unittest.TestCase):
+    def test_only_committed_files_leave_the_checkout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "script").mkdir()
+            (root / "script/depot-linux.Dockerfile").write_text("FROM scratch")
+            (root / "source").write_text("saved")
+            (root / ".env").write_text("local only")
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+            git("init", "-q")
+            git("add", "-f", "source")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                "-c", "commit.gpgsign=false", "commit", "-qm", "sample")
+            commit = git("rev-parse", "HEAD")
+            (root / "source").write_text("unsaved")
+            reply = "different"
+
+            def invoke(args, cwd, check):
+                if args[0] == "git":
+                    return subprocess.run(args, cwd=cwd, check=check)
+                self.assertEqual(args[:2], ["depot", "build"])
+                self.assertEqual(args[args.index("--no-cache-filter") + 1], "verify")
+                self.assertNotIn("--push", args)
+                context = Path(cwd) / args[-1]
+                self.assertEqual({p.name for p in context.iterdir()}, {"source.tar", "Dockerfile"})
+                with tarfile.open(context / "source.tar") as archive:
+                    self.assertEqual(archive.getnames(), ["source"])
+                    self.assertEqual(archive.extractfile("source").read(), b"saved")
+                out = Path(cwd) / "output"
+                out.mkdir()
+                (out / "commit").write_text(reply)
+                (out / "tests.xml").write_text("<testsuite/>")
+
+            with patch.object(check_depot, "ROOT", root), patch.object(check_depot, "subprocess", wraps=subprocess) as cli:
+                cli.run.side_effect = invoke
+                with self.assertRaisesRegex(ValueError, "different revision"):
+                    check_depot.check("project", "HEAD")
+                reply = commit
+                with self.assertRaisesRegex(ValueError, "Missing desktop tests"):
+                    check_depot.check("project", "HEAD")
+                self.assertFalse((root / "reports").exists())

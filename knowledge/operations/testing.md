@@ -3,7 +3,7 @@ type: Playbook
 title: Build and verify a change
 description: Select local tests and platform checks, then record exactly which behavior they establish.
 tags: [testing, build, ci, fixtures, desktop]
-generated: { by: "process:codex", at: "2026-12-30T17:08:30Z" }
+generated: { by: "process:codex", at: "2026-12-30T21:41:00Z" }
 sources:
   - { id: setup, resource: "repo:tests/test_setup.py" }
   - { id: path-test, resource: "repo:tests/test_provider_path.py" }
@@ -35,6 +35,9 @@ sources:
   - { id: expansion, resource: "repo:tests/smoke_references.py" }
   - { id: relay, resource: "repo:tests/test_agent_world.py" }
   - { id: workflow, resource: "repo:.github/workflows/desktop.yml" }
+  - { id: depot-ci, resource: "repo:.depot/workflows/desktop.yml" }
+  - { id: depot, resource: "repo:script/check_depot.py" }
+  - { id: linux-checks, resource: "repo:script/depot-linux.Dockerfile" }
   - { id: viewer, resource: "repo:script/verify_desktop.py" }
   - { id: knowledge, resource: "repo:script/check_knowledge.py" }
   - { id: regressions, resource: "repo:tests/test_knowledge.py" }
@@ -49,7 +52,7 @@ Run commands from the repository root with the [platform prerequisites](./setup.
 
 ## Check the documentation
 
-The desktop workflow checks the knowledge bundle, public guides and three desktop builds on owner pushes to `main` and owner dispatches from `main`. PRs and merge groups do not run these jobs. The release workflow can call the same matrix in a future protected repository. To reproduce it locally, activate a Python 3.12 virtual environment and run these commands from the repository root.[^workflow][^knowledge][^regressions]
+The public desktop workflow checks the knowledge bundle, public guides and three desktop builds on owner pushes to `release-candidate` and owner dispatches from `main`. PRs and merge groups do not run these jobs. The release workflow can call the same matrix in a future protected repository. To reproduce it locally, activate a Python 3.12 virtual environment and run these commands from the repository root.[^workflow][^knowledge][^regressions]
 
 ```sh
 python3 -m pip install -r script/knowledge-requirements.txt
@@ -60,6 +63,24 @@ python3 script/check_knowledge.py
 The script checks the SHA-256 digest of the [pinned OKF validator](https://github.com/open-knowledge-format/open-knowledge-format/blob/527e81aff55992be21507e97004286789126f88c/skills/okf-generate/scripts/validate.py) before running it in strict mode. If the network is unavailable, provide the same file with `--validator /path/to/validate.py`. An OKF error or warning fails the check.
 
 Agent World also checks that every `repo:` source names a file in this checkout, local links and images resolve, and readers can reach every page by following links from the [bundle index](../index.md). Fix a missing page link in its directory index. For a renamed source, update the corresponding frontmatter and review the claim that cited it. The checker skips external websites and does not verify individual heading fragments.
+
+## Test a commit on Depot
+
+For a quick Linux x64 check, sign in to the [Depot CLI](https://depot.dev/docs/container-builds/quickstart) and use a container build project you control. Replace `PROJECT_ID` with its ID. Omit the last argument to test the current commit.
+
+```sh
+python3 -IB script/check_depot.py --project PROJECT_ID origin/release-candidate
+```
+
+The command sends a Git archive of the selected commit and the local Dockerfile to Depot. Review the commit before sharing it. Local edits, untracked files, credentials outside the source tree and Git history stay on your machine. No GitHub app installation is needed.[^depot]
+
+The Ubuntu 24.04 build checks the published asset pack against the source manifest, caches compilation and checks the staged relay, Linux dependencies and X11 window on disk. Each invocation runs the full desktop suite with temporary test data on a memory-backed filesystem. This isolates the short SQLite writer deadlines from remote storage delays. Use the regular desktop builds to verify disk behavior. Find the JUnit report in `reports/depot/<commit>/tests.xml`. The four GitHub checks and the [release process](./releasing.md#public-distribution) still govern promotion, signing and distribution.[^linux-checks][^workflow]
+
+### Connected Depot CI
+
+The optional [Depot CI integration](https://depot.dev/docs/ci/quickstart) needs the Depot Code Access app on the public repository. Once connected, the development workflow tests owner pushes to `release-candidate` on Ubuntu x64 and macOS 15 with Apple silicon. Each job verifies its platform before building. The Mac job builds both architectures. The workflow uses the public asset pack and has no signing or publishing steps.[^depot-ci]
+
+To test the workflow with `depot ci run --workflow .depot/workflows/desktop.yml`, use a clean checkout on the branch being tested. The CI command can include a local patch. Confirm that both jobs ran and check the commit in the report. Windows remains part of the GitHub desktop matrix.
 
 ## Start with the smallest relevant build
 
@@ -211,6 +232,9 @@ The hook smoke test checks a subset of real CLI lifecycle events. The other scri
 [^portable]: Portable chat tests and virtual display registration in `cmake/PortableWindow.cmake`.
 [^protocol]: Mac client, helper and delayed peer tests in `tests/test_runner_protocol.py`.
 [^fixtures]: Mock and loopback provider workflows in `tests/test_character_workflows.py`.
+[^depot-ci]: Development-only platform jobs in `.depot/workflows/desktop.yml`.
+[^depot]: Commit selection, upload context and local JUnit output in `script/check_depot.py`.
+[^linux-checks]: Compiler cache, test stage and desktop smoke test in `script/depot-linux.Dockerfile`.
 [^workflow]: Desktop matrix, packaging and platform checks in `.github/workflows/desktop.yml`.
 [^viewer]: Signature, process and executable checks in `script/verify_desktop.py`.
 [^knowledge]: Pinned validator, source paths and navigation checks in `script/check_knowledge.py`.

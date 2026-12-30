@@ -1,0 +1,72 @@
+name: Agent World development tests
+on:
+  push:
+    branches: [release-candidate]
+  workflow_dispatch:
+
+# Development tests never sign, publish, or supply release artifacts.
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    if: github.repository == '6missedcalls/agent-world' && github.actor == '6missedcalls'
+    name: Depot tests (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: depot-ubuntu-24.04-8
+            system: Linux/x86_64
+          - runner: depot-macos-15
+            system: Darwin/arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      EXPECTED_SYSTEM: ${{ matrix.system }}
+      AGENT_WORLD_ASSET_URL: https://github.com/6missedcalls/agent-world/releases/download/assets-v1/agent-world-assets-v1.zip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Configure desktop for this platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -s)/$(uname -m)" = "$EXPECTED_SYSTEM"
+          case "$EXPECTED_SYSTEM" in
+            Linux/x86_64)
+              sudo apt-get update
+              sudo apt-get install -y libboost-json-dev libsqlite3-dev libuv1-dev libsdl2-dev \
+                libcurl4-openssl-dev libssl-dev libgl1-mesa-dev xorg-dev fonts-dejavu-core \
+                fonts-dejavu-extra xdg-utils xvfb xauth xdotool
+              cmake -S . -B build-ci -DCMAKE_BUILD_TYPE=Release -DAGENT_WORLD_BUILD_WINDOW=ON -DBUILD_TESTING=ON
+              ;;
+            Darwin/arm64)
+              cmake -S . -B build-ci -DCMAKE_BUILD_TYPE=Release -DAGENT_WORLD_BUILD_WINDOW=ON -DBUILD_TESTING=ON \
+                '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+              ;;
+            *) exit 1 ;;
+          esac
+      - name: Build game and run the desktop suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build build-ci --config Release --parallel 6
+          ctest --test-dir build-ci -C Release --output-on-failure --no-tests=error --output-junit tests.xml
+          python script/verify_before_release.py --check-report build-ci/tests.xml
+      - name: Check the staged game and relay
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --install build-ci --config Release --component game --prefix stage
+          python tests/test_install.py stage build-ci/desktop-assets
+          if [ "$(uname -s)" = Darwin ]; then
+            codesign --verify --deep --strict 'stage/Agent World.app'
+          else
+            LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1440x900x24" \
+              python tests/smoke_linux_window.py stage/bin/agent-world-window
+          fi

@@ -155,6 +155,30 @@ class PolicyTests(unittest.TestCase):
         self.assertLess(scan.index("sha256sum -c -"), scan.index("tar xzf"))
         self.assertIn("551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb", scan)
 
+    def test_depot_runs_development_tests_without_release_authority(self):
+        path = ROOT / ".depot/workflows/desktop.yml"
+        data = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(set(data["on"]), {"push", "workflow_dispatch"})
+        self.assertEqual(data["on"]["push"], {"branches": ["release-candidate"]})
+        self.assertEqual(data["permissions"], {"contents": "read"})
+        self.assertEqual(set(data["jobs"]), {"desktop"})
+        job = data["jobs"]["desktop"]
+        self.assertEqual(job["if"], f"github.repository == '{REPO}' && github.actor == '6missedcalls'")
+        for field in ("environment", "permissions", "secrets", "uses"):
+            self.assertNotIn(field, job)
+        self.assertNotIn("secrets.", str(data))
+        self.assertEqual(job["runs-on"], "${{ matrix.runner }}")
+        self.assertEqual(job["strategy"]["matrix"]["include"], [
+            {"runner": "depot-ubuntu-24.04-8", "system": "Linux/x86_64"},
+            {"runner": "depot-macos-15", "system": "Darwin/arm64"},
+        ])
+        expected = workflow("desktop")["jobs"]["desktop"]["steps"][:2]
+        self.assertEqual(job["steps"][:2], expected)
+        for step in job["steps"][2:]:
+            self.assertNotIn("uses", step)
+            self.assertNotIn("${{", step["run"])
+            subprocess.run(["bash", "-n"], input=step["run"], text=True, check=True)
+
     def test_desktop_jobs_are_read_only(self):
         data = workflow("desktop")
         self.assertEqual(data["on"]["push"], {"branches": ["release-candidate"]})
