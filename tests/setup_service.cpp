@@ -81,7 +81,12 @@ int run(const std::vector<std::string>& args) {
     }
     if (action == "sample") { sample(); return 0; }
     if (action == "home") {
-        check(aw::home_directory().is_absolute() && aw::default_state_path().is_absolute());
+        const auto home = aw::home_directory();
+        if (!home.is_absolute() || home == fs::current_path())
+            throw std::runtime_error("Native home resolution failed or used the working directory.");
+        const auto state = aw::default_state_path();
+        if (!state.is_absolute() || state.parent_path() == fs::current_path())
+            throw std::runtime_error("Native state resolution failed or used the working directory.");
         return 0;
     }
     if (action == "discover") {

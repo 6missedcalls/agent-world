@@ -1,5 +1,6 @@
 """Exercise the desktop connection service and the real relay under private test homes."""
 
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -99,9 +100,20 @@ class Setup(unittest.TestCase):
         self.assertStatus("inspect", "0001 1000", CODEX_HOME="relative")
         self.assertEqual(set(self.home.rglob("*")), before)
 
-    def test_gui_search_and_native_home(self):
-        # Never run discovered commands or probe the host's real user profile.
-        self.call(self.driver, "home", HOME="", USERPROFILE="", LOCALAPPDATA="", XDG_STATE_HOME="")
+    def test_native_home_without_environment(self):
+        # Resolve paths only. Never install hooks or inspect the real profile.
+        keys = ("HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_STATE_HOME")
+        for value in ("", None):
+            with self.subTest(value=value):
+                env = self.env.copy()
+                for key in keys:
+                    if value is None:
+                        env.pop(key, None)
+                    else:
+                        env[key] = value
+                subprocess.run([self.driver, "home"], cwd=self.home, env=env, timeout=35, check=True)
+
+    def test_gui_search(self):
         clean = {k: "" for k in ("PATH", "NVM_BIN", "NVM_DIR", "VOLTA_HOME", "BUN_INSTALL", "SCOOP",
                                  "NVM_SYMLINK", "PNPM_HOME", "MISE_DATA_DIR", "NPM_CONFIG_PREFIX", "XDG_DATA_HOME")}
         clean["APPDATA"] = str(self.home / "Roaming")
@@ -271,8 +283,10 @@ class Setup(unittest.TestCase):
         # Offline producers may arrive out of time order. At identical
         # timestamps use the later inbox sequence, even across drains.
         newest = self.receipts()[0]
+        # A connection context commits the transaction but leaves the file
+        # open. Close each handle before the relay or Windows cleanup runs.
         def enqueue(t, folder):
-            with sqlite3.connect(self.state / "world.sqlite3") as db:
+            with closing(sqlite3.connect(self.state / "world.sqlite3")) as db, db:
                 db.execute("INSERT INTO inbox(provider,kind,session_id,agent_id,cwd,observed_ms)"
                            " VALUES(0,0,'replay','',?,?)",(str(folder),t))
         enqueue(newest-1,self.home)
@@ -281,12 +295,12 @@ class Setup(unittest.TestCase):
         enqueue(newest,self.home)
         self.assertEqual(targets(),["home","root"])
         # Simulate a v0.0.2 consumer that can only update the timestamp.
-        with sqlite3.connect(self.state / "world.sqlite3") as db:
+        with closing(sqlite3.connect(self.state / "world.sqlite3")) as db, db:
             db.execute("UPDATE hook_receipts SET observed_ms=observed_ms+1 WHERE provider=0")
         self.assertEqual(targets(),["unknown","root"])
         # No reverse-guessing the cause from pre-upgrade projects.
         before = self.receipts()
-        with sqlite3.connect(self.state / "world.sqlite3") as db:
+        with closing(sqlite3.connect(self.state / "world.sqlite3")) as db, db:
             db.execute("ALTER TABLE hook_receipts RENAME TO old")
             db.execute("CREATE TABLE hook_receipts(provider INTEGER PRIMARY KEY, observed_ms INTEGER NOT NULL)")
             db.execute("INSERT INTO hook_receipts SELECT provider,observed_ms FROM old")

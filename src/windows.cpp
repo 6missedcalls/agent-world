@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <userenv.h>
 #include <aclapi.h>
 #include <sddl.h>
 #include <chrono>
@@ -19,8 +20,21 @@ fs::path windows_account_folder(bool local) {
     const auto result = SHGetKnownFolderPath(local ? FOLDERID_LocalAppData : FOLDERID_Profile,
                                              KF_FLAG_DONT_VERIFY, nullptr, &value);
     std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> memory(value, CoTaskMemFree);
-    if (FAILED(result) || !value || !fs::path(value).is_absolute()) return {};
-    return value;
+    if (SUCCEEDED(result) && value && fs::path(value).is_absolute()) return value;
+
+    // Known folders can contain an unexpandable %USERPROFILE% when a GUI
+    // launcher omits the environment. Ask Windows for this account's profile
+    // independently of the shell. Prefer redirected known folders above.
+    std::wstring profile(32768, L'\0');
+    DWORD size = static_cast<DWORD>(profile.size());
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return {};
+    const BOOL ok = GetUserProfileDirectoryW(token, profile.data(), &size);
+    CloseHandle(token);
+    if (!ok) return {};
+    const fs::path root(profile.c_str());
+    if (!root.is_absolute() || root == root.root_path()) return {};
+    return local ? root / L"AppData" / L"Local" : root;
 }
 
 fs::path desktop::title_font() {
