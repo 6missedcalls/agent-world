@@ -8,6 +8,12 @@
 namespace agent_world::viewer {
 
 void Window::handle_input(const WindowLayout& place, Vector2 mouse, Vector2 move, float wheel, float time) {
+    if (!panel_.visible() && !settings_.active() && !collection_.active() && !show_projects_ &&
+        (IsKeyPressed(KEY_G) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) &&
+                                CheckCollisionPointRec(mouse, GatewayPanel::button(place.body))))) {
+        gateway_.show(selected_ ? islands_[*selected_].project->root : std::string{});
+        return;
+    }
     if (collection_.active()) {
         collection_.input(place.body,mouse,wheel,IsMouseButtonPressed(MOUSE_BUTTON_LEFT),
                           IsKeyPressed(KEY_ESCAPE),islands_[*selected_].companion,styles_,
@@ -145,6 +151,7 @@ void Window::select_agent(const Agent& agent, Rectangle sidebar, bool dictate) {
         if (const auto* c = find_character(*panel_state_,agent.character_id)) panel_.conversation(*c, dictate);
     }
     else if (panel_.visible()) panel_.close();
+    if (agent.provider == Provider::openclaw && agent.agent_id.empty()) gateway_.select(agent,panel_,dictate);
     if (sidebar.width <= 0) return;
     reveal_selected_project(sidebar);
     const auto area = agent_list(sidebar);
@@ -287,7 +294,7 @@ void Window::interact(const WindowLayout& place, Vector2 mouse, Vector2 move, fl
                    !on(place.zoom_out) && !on(place.reset)) {
             target = scene_.pick_agent(mouse, place.map, islands_, time);
         }
-        if (target && !target->character_id.empty()) select_agent(*target, place.sidebar, true);
+        if (target && (!target->character_id.empty() || target->provider==Provider::openclaw)) select_agent(*target, place.sidebar, true);
         return;
     }
     if (on(place.switch_view) || on(place.settings)) return;

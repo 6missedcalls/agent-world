@@ -1,6 +1,7 @@
 #include "character_panel.hpp"
 
 #include "desktop.hpp"
+#include "window/gateway_panel.hpp"
 #include "island_visibility.hpp"
 #include "panel/controls.hpp"
 #include "path_utf8.hpp"
@@ -71,6 +72,7 @@ void CharacterPanel::cancel_pointer() {
 }
 
 void CharacterPanel::roster() {
+    remote_ = false;
     ++view_;
     prompt_.leave();
     mode_ = Mode::roster;
@@ -82,7 +84,19 @@ bool CharacterPanel::voice_shortcut() {
     return command_key() && IsKeyPressed(KEY_D);
 }
 
+const Character* CharacterPanel::current(const CharacterState& state) const {
+    if (remote_ && mode_ == Mode::conversation) return gateway_.conversation(id_);
+    return find_character(state, id_);
+}
+
+void CharacterPanel::gateway_receipt(const std::string& id, const std::string& sent, const std::string& notice) {
+    if (!sent.empty()) prompt_.acknowledge(id, "", sent);
+    if (mode_ == Mode::conversation && id_ == id) notice_ = notice;
+}
+
 void CharacterPanel::conversation(const Character& character, bool dictate) {
+    remote_ = character.provider == Provider::openclaw;
+    painted_run_.clear();
     ++view_;
     const auto& id = character.id;
     const auto& project = character.project;
@@ -93,7 +107,7 @@ void CharacterPanel::conversation(const Character& character, bool dictate) {
         expanded_ = false;
     }
     prompt_.select(id, project);
-    if (dictate && !project.empty()) prompt_.start();
+    if (dictate && (remote_ || !project.empty())) prompt_.start();
     id_ = id;
     notice_.clear();
     mode_ = Mode::conversation;
@@ -124,15 +138,18 @@ void CharacterPanel::sync(CharacterClient& characters, const CharacterState& sta
     bool viewing = mode_ == Mode::conversation || mode_ == Mode::recipients ||
                    mode_ == Mode::trust || mode_ == Mode::delegation || (mode_ == Mode::create && editing_);
     if (viewing) {
-        const auto* c = find_character(state, id_);
-        if (!c || !placement_.matches(*c)) {
+        const auto* c = current(state);
+        if (remote_ && mode_ == Mode::conversation && !c) {
+            close();
+            viewing = false;
+        } else if (!c || !placement_.matches(*c)) {
             roster();
             notice_ = "Placement changed. Select the character again.";
             viewing = false;
         }
     }
 #ifndef AGENT_WORLD_PORTABLE
-    characters.observe(viewing ? id_ : "");
+    characters.observe(viewing && !remote_ ? id_ : "");
 #else
     (void)characters;
 #endif
@@ -252,7 +269,7 @@ void CharacterPanel::input(Rectangle body, Rectangle sidebar, Vector2 mouse, flo
 
     // All remaining modes are tied to a specific character. A refresh can
     // remove it between frames, including while the trust dialog is open.
-    const auto* character = find_character(state, id_);
+    const auto* character = current(state);
     if (!character) return roster();
     if (mode_ == Mode::trust) return input_trust(panel, mouse, wheel, characters, *character);
     if (mode_ == Mode::delegation) return input_delegation(panel, mouse, characters, state, *character);
@@ -388,12 +405,12 @@ void CharacterPanel::draw(Rectangle body, Rectangle sidebar, Vector2 mouse, cons
     }
     ui::plate(panel, background, ui::gold);
     const auto close = back_button(panel);
-    const auto* character = find_character(state, id_);
+    const auto* character = current(state);
     button(close, mode_ == Mode::roster ? "Close" : "Back", bold, mouse);
     if (mode_ == Mode::trust) return draw_trust(panel, mouse, regular, bold);
     if (mode_ == Mode::project) return draw_project(panel, mouse, regular, bold);
     if (mode_ == Mode::create) draw_creator(panel, mouse, regular, bold);
-    const auto notice = !state.storage_error.empty() ? state.storage_error :
+    const auto notice = !remote_ && !state.storage_error.empty() ? state.storage_error :
                         pending_.valid() ? "Waiting for the runner..." : notice_;
     if (!notice.empty() && mode_ == Mode::create) {
         const Rectangle warning_box{panel.x+10, panel.y+panel.height+7, panel.width-20, 27};
@@ -404,7 +421,7 @@ void CharacterPanel::draw(Rectangle body, Rectangle sidebar, Vector2 mouse, cons
         }
         ui::plate(toast, well, warning);
         center(regular, notice.c_str(), ui::inset(toast, 6), 13, warning);
-    } else if (!notice.empty() && (mode_ != Mode::conversation || !character || character->project.empty())) {
+    } else if (!notice.empty() && (mode_ != Mode::conversation || !character || (!remote_ && character->project.empty()))) {
         const float y = panel.y+panel.height-(mode_ == Mode::roster ? 65.f : 17.f);
         label(regular, notice, panel.x+gutter, y, 11, warning, panel.width-2*gutter);
     }
@@ -420,7 +437,7 @@ void CharacterPanel::draw(Rectangle body, Rectangle sidebar, Vector2 mouse, cons
         return draw_delegation(panel, state, *character, mouse, regular, bold);
     }
     // Shift+Delegate can submit directly from this view.
-    placement_ = team_placement(state, *character);
+    if (!remote_) placement_ = team_placement(state, *character);
     draw_conversation(body, panel, mouse, state, *character, regular, bold, notice);
 }
 

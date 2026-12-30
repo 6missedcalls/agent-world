@@ -3,6 +3,7 @@
 #include "arguments.hpp"
 #include "providers/claude_hooks.hpp"
 #include "providers/codex_hooks.hpp"
+#include "providers/observer_hooks.hpp"
 
 #ifndef _WIN32
 #include <poll.h>
@@ -205,6 +206,8 @@ int run(const std::vector<std::string>& argv) {
         const std::string_view provider = argv[2];
         if (provider == "codex") run_hook(aw::provider::codex_hooks, directory);
         if (provider == "claude") run_hook(aw::provider::claude_hooks, directory);
+        if (provider == "hermes") run_hook(aw::provider::observer_hooks(aw::Provider::hermes), directory);
+        if (provider == "openclaw") run_hook(aw::provider::observer_hooks(aw::Provider::openclaw), directory);
     } else if (command == "init" || command == "snapshot" || command == "watch" ||
                command == "simulate") {
         run_consumer(command, directory);

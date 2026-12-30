@@ -65,12 +65,13 @@ void select(Flow& flow, Slot slot, Command expected, std::int64_t now=123) {
 void delivery() {
     Flow flow;
     flow.inspect(100);
-    check(!flow.complete(found()) && flow.card().progress==1 &&
+    flow.complete(found(),100);
+    check(flow.card().progress==1 &&
           flow.selected[0] && flow.selected[1],"Failed to detect both supported tools");
     select(flow,primary,Command::review);
     const auto review=flow.card();
     check(review.progress==2 && flow.escape()==Command::back && !flow.writing() &&
-          review.cells[primary].label=="Connect & enter","Connection did not require review");
+          review.cells[primary].label=="Install hooks","Connection did not require review");
     check(review.body.find("all your projects")!=std::string::npos &&
           review.body.find("locally")!=std::string::npos &&
           review.body.find("No prompts or file contents")!=std::string::npos &&
@@ -82,16 +83,123 @@ void delivery() {
           flow.card().cells[primary].command==Command::none,"Writing allowed overlapping interaction");
     auto ok=found();
     ok[0].installed=ok[1].installed=true;
-    check(flow.complete(ok) && !flow.received[0] && !flow.received[1],
-          "Saving did not enter the world or fabricated activity");
+    flow.complete(ok,123);
+    check(flow.page==Page::verify && !flow.received[0] && !flow.received[1] &&
+          flow.card().cells[primary].command==Command::close && flow.escape()==Command::close,
+          "Saving skipped real delivery verification, fabricated activity or blocked skipping");
+    Snapshot observers_only{};
+    observers_only.hook_activity_ms = {0,0,124,125};
+    observers_only.hook_targets[2].scope = ProjectScope::eligible;
+    observers_only.hook_targets[3].scope = ProjectScope::home;
+    flow.observe(observers_only.hook_activity_ms,126);
+    check(!flow.received[0] && !flow.received[1] && flow.card().title=="Waiting for activity",
+          "Observer activity passed an unrelated installation check");
+    check(std::string(observer_hint(&observers_only,Provider::hermes,126))=="Island ready" &&
+          std::string(observer_hint(&observers_only,Provider::openclaw,126))=="Home folder excluded" &&
+          std::string(observer_hint(&observers_only,Provider::hermes,900125))=="No recent activity" &&
+          std::string(observer_hint(&observers_only,Provider::openclaw,124))=="No activity yet",
+          "Watch used another provider's receipt, an expired event or a future event");
+    check(std::string(flow.empty_hint(&observers_only,126)).find("Home")!=std::string::npos,
+          "The empty map ignored incoming OpenClaw events");
+    flow.observe({124,125},126,{ProjectScope::home,ProjectScope::eligible});
+    check(flow.card().body.find("Enter the world")!=std::string::npos &&
+          flow.card().cells[first].hint=="Home folder excluded" &&
+          flow.card().cells[second].hint=="Island ready","An excluded folder overrode a ready island");
     flow.inspect(200);
-    flow.complete(ok);
+    flow.complete(ok,200);
     check(!flow.observe({123,122},200),"Stale event counted after reentering setup");
     check(flow.observe({124,122},200) && flow.received[0] && !flow.received[1],
           "Fresh post-install activity was missed or crossed providers");
     select(flow,left,Command::scan);
-    flow.complete(ok);
+    flow.complete(ok,200);
     check(flow.received[0] && !flow.received[1],"Recheck discarded confirmed activity");
+}
+
+void first_island() {
+    Flow flow;
+    flow.inspect(100);
+    flow.complete(found(),110);
+    select(flow,second,Command::toggle);
+    select(flow,primary,Command::review);
+    select(flow,primary,Command::connect,120);
+    auto tools=found();
+    tools[0].installed=true;
+    flow.complete(tools,150);
+    using Scope = ProjectScope;
+    check(!flow.observe({140,201},200) && !flow.received[0],"Event during registration counted");
+    check(flow.observe({},30150) && flow.card().body.find("Restart")!=std::string::npos,
+          "Thirty-second advice needs to work without activity");
+    select(flow,left,Command::scan);
+    check(flow.action==Action::inspect && !flow.writing(),"Recheck modified settings");
+    flow.complete(tools,30200);
+    check(flow.page==Page::verify && flow.selected[0] && !flow.selected[1],"Recheck lost selection");
+    for (auto scope : {Scope::home,Scope::filesystem,Scope::workspace,Scope::hidden,Scope::unknown}) {
+        flow.observe({30210,30220},30300,{scope,Scope::eligible});
+        auto card = flow.card();
+        check(flow.received[0] && card.title=="Hook received" && card.cells[first].hint=="Hook received" &&
+              card.cells[second].hint==(scope==Scope::unknown ? "Folder unknown" : project_hint(scope)),
+              "Wrong exclusion or cross-provider island");
+    }
+    check(flow.observe({30310,0},30400,{Scope::eligible,Scope::unknown}) &&
+          flow.card().title=="Your island is ready","Eligible project not recognized");
+    Snapshot snap{};
+    snap.projects.push_back({"/private-data",100,30350});
+    snap.hook_activity_ms={30410,0};
+    check(std::string(flow.empty_hint(&snap,30500)).find("Home")==std::string::npos,
+          "A generic receipt was diagnosed using project history");
+    snap.hook_targets[0].scope=Scope::home;
+    check(std::string(flow.empty_hint(&snap,30500)).find("Home")!=std::string::npos,
+          "Missing home-folder diagnosis");
+    select(flow,right,Command::manage);
+    select(flow,first,Command::details);
+    select(flow,second,Command::paths);
+    select(flow,primary,Command::test,31000);
+    check(!flow.received[0] && flow.page==Page::verify && !flow.writing(),"Test fabricated delivery");
+    flow.observe({31000,0},31002);
+    check(!flow.received[0],"Test counted stale receipt");
+    flow.observe({31001,0},31002);
+    check(flow.received[0],"Test missed subsequent receipt");
+    select(flow,right,Command::manage);
+    select(flow,first,Command::details);
+    select(flow,primary,Command::repair);
+    select(flow,primary,Command::connect,32000);
+    tools[0].connected_ms = 32100;
+    flow.complete(tools,35000);
+    flow.observe({32101,0},35001,{Scope::eligible,Scope::unknown});
+    check(flow.received[0],"First hook lost while the other CLI was being checked");
+}
+
+void advanced() {
+    Flow flow;
+    auto tools=found();
+    const auto path=fs::temp_directory_path()/"private-data";
+    tools[0].choose_profile=true;
+    tools[0].settings=path/"hooks.json";
+    tools[0].alternative=path/"other";
+    tools[0].relay=path/"relay";
+    flow.inspect(1);
+    flow.complete(tools,2);
+    check(!flow.selected[0] && flow.selected[1],"Ambiguous profile auto-selected");
+    select(flow,first,Command::details);
+    check(flow.card().body.find("private-data")==std::string::npos,"Leaked paths before details");
+    select(flow,primary,Command::paths);
+    check(flow.card().body.find("private-data")!=std::string::npos,"Details hid the relay");
+    select(flow,second,Command::edit);
+    select(flow,second,Command::alternate);
+    select(flow,primary,Command::use);
+    check(!flow.writing() && flow.locations[0].profile==tools[0].alternative &&
+          flow.locations[1].profile.empty(),"Profile choice wrote settings or crossed providers");
+    flow.complete(tools,3);
+    select(flow,second,Command::paths);
+    select(flow,first,Command::edit);
+    flow.input("relative/codex");
+    select(flow,primary,Command::use);
+    check(flow.page==Page::edit && flow.locations[0].executable.empty(),"Accepted a relative executable");
+    flow.input("private-data");
+    check(flow.card().body.find("private-data")==std::string::npos,"Displayed non-path clipboard data");
+    flow.restrict_paths(true);
+    check(flow.page==Page::tool && flow.card().body.find("private-data")==std::string::npos &&
+          flow.card().cells[second].command==Command::none,"Restricted view leaked paths");
 }
 
 void existing_registration() {
@@ -101,7 +209,8 @@ void existing_registration() {
     ok[0].update_available=true;
     constexpr std::int64_t now=2'000'000;
     flow.inspect(now);
-    check(!flow.complete(ok) && flow.page==Page::manage,"Inspecting a registration changed setup");
+    flow.complete(ok,now);
+    check(flow.page==Page::manage,"Inspecting a registration changed setup");
     check(flow.observe({now-7000,now-900001},now) && flow.card().cells[first].hint=="Activity received" &&
           flow.card().cells[second].hint=="Hooks installed","Recent and expired activity conflated");
     select(flow,first,Command::details);
@@ -118,9 +227,10 @@ void existing_registration() {
     select(flow,primary,Command::connect,now+200);
     check(flow.card().cells[first].hint=="Activity received","Pending update flashed approval guidance");
     ok[0].update_available=false;
-    check(flow.complete(ok),"Update did not complete");
+    flow.complete(ok,now+200);
+    check(flow.page==Page::verify,"Update skipped delivery verification");
     flow.inspect(now+300);
-    flow.complete(ok);
+    flow.complete(ok,200);
     check(flow.observe({now-7000,now+100},now+300) && !flow.received[0] && flow.received[1],
           "Repair mixed old and new activity or cleared the other tool");
     check(flow.observe({now+301,now+100},now+301) && flow.received[0],"Missed activity during inspection");
@@ -132,7 +242,7 @@ void partial_connection() {
     for (const bool first_fails : {false,true}) {
         Flow flow;
         flow.inspect(100);
-        flow.complete(found());
+        flow.complete(found(),200);
         select(flow,primary,Command::review);
         select(flow,primary,Command::connect);
         auto split=found();
@@ -141,7 +251,8 @@ void partial_connection() {
         const auto good=first_fails ? second : first;
         split[bad].failed=true;
         split[bad].message="Could not update settings.";
-        check(!flow.complete(split) && flow.page==Page::manage &&
+        flow.complete(split,150);
+        check(flow.page==Page::manage &&
               flow.card().body.find(split[bad].message)!=std::string::npos,
               "Partial failure entered the world or hid the diagnostic");
         check(flow.observe({200,200},200) && flow.card().cells[good].hint=="Activity received" &&
@@ -152,14 +263,16 @@ void partial_connection() {
         select(flow,primary,Command::connect);
         split[bad].failed=false;
         split[bad].partial=true;
-        check(!flow.complete(split),"Incomplete registration counted as success");
+        flow.complete(split,220);
+        check(flow.page!=Page::verify,"Incomplete registration counted as success");
     }
     Flow flow;
     flow.inspect(100);
-    flow.complete(found());
+    flow.complete(found(),200);
     select(flow,primary,Command::review);
     select(flow,primary,Command::connect);
-    check(!flow.complete(found()) && flow.page==Page::manage &&
+    flow.complete(found(),150);
+    check(flow.page==Page::manage &&
           flow.card().cells[first].hint=="Check setup" && flow.card().cells[second].hint=="Check setup",
           "Two missed writes entered the world");
 }
@@ -167,11 +280,15 @@ void partial_connection() {
 void choices_and_recovery() {
     Flow flow;
     flow.inspect(50);
-    flow.complete(found(false,false));
+    flow.complete(found(false,false),200);
+    check(flow.card().cells[observers].command==Command::watch,"Observer-only setup is unreachable");
+    flow.restrict_paths(true);
+    check(flow.card().cells[observers].command==Command::none,"Offered setup paths in a restricted view");
+    flow.restrict_paths(false);
     check(flow.card().cells[primary].command==Command::demo &&
           flow.card().cells[first].command==Command::details,"Missing tools did not offer a sample");
     select(flow,left,Command::scan);
-    flow.complete(found(false,true));
+    flow.complete(found(false,true),200);
     check(!flow.selected[0] && flow.selected[1],"Unavailable tool was selected");
     select(flow,second,Command::toggle);
     check(flow.card().cells[primary].command==Command::demo,"Empty tool selection can connect");
@@ -187,7 +304,8 @@ void choices_and_recovery() {
     failure[1].partial=true;
     failure[1].failed=true;
     failure[1].message="Could not save";
-    check(!flow.complete(failure) && !flow.observe({207,207},207) &&
+    flow.complete(failure,150);
+    check(!flow.observe({207,207},207) &&
           flow.card().body.find("Could not save")!=std::string::npos,
           "Failed registration hidden by incoming activity");
     select(flow,second,Command::details);
@@ -198,13 +316,13 @@ void choices_and_recovery() {
     select(flow,right,Command::confirm_remove);
     check(flow.page==Page::remove && flow.escape()==Command::back,"Disconnect did not require confirmation");
     select(flow,primary,Command::disconnect);
-    flow.complete(failure);
+    flow.complete(failure,200);
     check(flow.page==Page::tool && flow.card().body.find("incomplete")!=std::string::npos,
           "Failed disconnect reported success");
     select(flow,right,Command::confirm_remove);
     select(flow,primary,Command::disconnect);
     check(!flow.selected[0] && flow.selected[1],"Disconnect scope mismatch");
-    flow.complete(found(false,false));
+    flow.complete(found(false,false),200);
     check(flow.page==Page::choose && flow.card().body.find("removed")!=std::string::npos,
           "Disconnecting a missing tool was not supported");
 }
@@ -268,7 +386,11 @@ void lifecycle(const fs::path& root) {
     key(wizard,KEY_ENTER);
     wait(wizard);
     check(writes==1 && requested[0] && !requested[1],"Keyboard consent dropped or changed the selection");
-    check(!wizard.active() && !wizard.take_demo(),"Successful install opened another step or sample");
+    check(wizard.active() && !wizard.take_demo(),"Installation skipped the connection check");
+    click(wizard,primary);
+    check(wizard.active(),"Double-click skipped verification");
+    key(wizard,KEY_ESCAPE);
+    check(!wizard.active(),"No escape from verification");
     Wizard next(root);
     check(!next.active(),"First launch repeated after dismissal");
     fail=true;
@@ -300,8 +422,16 @@ void lifecycle(const fs::path& root) {
     partial=false;
     click(next,primary);
     wait(next);
-    check(!next.active() && writes==3 && !requested[0] && requested[1],
-          "Repair did not enter the world or affected an unrelated tool");
+    check(next.active() && writes==3 && !requested[0] && requested[1],
+          "Repair skipped verification or affected an unrelated tool");
+    clock_seconds+=1;
+    click(next,primary);
+    check(!next.active(),"Could not enter without waiting for activity");
+    next.open();
+    wait(next);
+    click(next,observers);
+    check(!next.active() && next.take_watch() && !next.take_watch() && !next.take_demo() && writes==3,
+          "Opening Watch registered a managed CLI or incorrectly routed the request");
 }
 }  // namespace
 
@@ -314,7 +444,7 @@ extern "C" int TestSetupHeight() { return 380; }
 extern "C" double TestSetupTime() { return clock_seconds; }
 
 namespace agent_world::setup {
-Report configure(const fs::path&,Action action,Selection selected) {
+Report configure(const fs::path&,Action action,Selection selected, Locations) {
     if (action==Action::inspect) ++inspections;
     else { ++writes; requested=selected; }
     if (fail) throw std::runtime_error("Simulated probe failure");
@@ -333,6 +463,8 @@ int main() {
     try {
         layouts();
         delivery();
+        first_island();
+        advanced();
         existing_registration();
         partial_connection();
         choices_and_recovery();

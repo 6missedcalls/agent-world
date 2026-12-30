@@ -314,6 +314,17 @@ int main() {
               "Overflow damaged original or truncated a character");
         draft.fill(" \t\n ");
         check(draft.blank(), "Whitespace was sendable");
+        composer.select("openclaw:session-a", "");
+        composer.draft().fill("private prompt");
+        composer.select("openclaw:session-b", "");
+        composer.draft().fill("second prompt");
+        composer.start();
+        composer.forget_gateway_drafts();
+        check(!composer.active() && composer.draft().blank(), "Disconnect kept live remote draft");
+        composer.select("openclaw:session-a", "");
+        check(composer.draft().blank(), "Disconnect kept another remote draft");
+        composer.select("Sky", "/one");
+        check(composer.draft().text=="Different task", "Disconnect changed a local draft");
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

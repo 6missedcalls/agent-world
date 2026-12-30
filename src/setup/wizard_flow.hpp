@@ -9,10 +9,12 @@
 
 namespace agent_world::setup::wizard {
 
-enum class Page { busy, choose, manage, tool, consent, remove, help, failure };
+const char* project_hint(ProjectScope scope);
+const char* observer_hint(const Snapshot* snapshot, Provider provider, std::int64_t now);
+enum class Page { busy, choose, manage, tool, consent, remove, help, verify, paths, edit, failure };
 enum class Command {
-    none, close, demo, scan, toggle, details, back, review, repair, confirm_remove,
-    connect, disconnect, help, copy
+    none, close, demo, watch, scan, toggle, details, back, review, repair, confirm_remove,
+    connect, disconnect, help, copy, test, manage, paths, edit, paste, automatic, use, alternate
 };
 
 // The same control list drives painting, hit testing and keyboard navigation.
@@ -22,7 +24,7 @@ struct Cell {
     Command command = Command::none;
     bool highlighted = false;
 };
-enum Slot { first, second, primary, left, right, dismiss, count };
+enum Slot { first, second, primary, left, right, dismiss, observers, count };
 struct Card {
     std::string section, title, body;
     std::array<Cell, count> cells{};
@@ -50,10 +52,14 @@ public:
 
     Card card() const;
     void inspect(std::int64_t now);
-    // Enter the world only after every selected connection was saved.
-    bool complete(Report report);
+    Locations locations{};
+    void complete(Report report, std::int64_t now);
+    void input(std::string text);
+    bool restrict_paths(bool restricted);
+    const char* empty_hint(const Snapshot* snapshot, std::int64_t now) const;
     void perform(Command command, Slot slot, std::int64_t now);
-    bool observe(const std::array<std::int64_t, 2>& latest, std::int64_t now);
+    bool observe(const HookActivity& latest, std::int64_t now,
+                 std::array<ProjectScope,2> scopes = {});
     Command escape() const;
     bool writing() const { return page == Page::busy && action != Action::inspect; }
 
@@ -64,6 +70,12 @@ private:
     Selection excluded_{};
     std::int64_t opened_ = 0;
     std::array<std::int64_t, 2> since_{};
+    bool late_ = false, restricted_ = false, editing_profile_ = false;
+    std::int64_t waiting_since_ = 0;
+    std::array<std::int64_t, 2> last_{};
+    std::array<ProjectScope,2> scope_{};
+    Page after_scan_ = Page::manage;
+    std::string input_;
     Page before_consent_ = Page::choose;
     std::string feedback_;
 };

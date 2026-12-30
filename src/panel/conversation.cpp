@@ -2,6 +2,7 @@
 
 #include "panel/controls.hpp"
 #include "voice_ui.hpp"
+#include "window/gateway_panel.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +27,10 @@ constexpr Starter follow_ups[] = {
     {"Next steps", "What should we do next, and why?"},
 };
 
+bool available(const Character& character) {
+    return !character.project.empty() || character.provider == Provider::openclaw;
+}
+
 struct ConversationLayout {
     Rectangle history, input, voice, send, delegate, hint;
     FieldLines text;
@@ -35,10 +40,10 @@ struct ConversationLayout {
     ConversationLayout(Rectangle panel, const Character& character, const PromptDraft& draft,
                        const PromptComposer& composer, Font font, [[maybe_unused]] std::string_view notice)
         : text(draft.text, draft.cursor, font, panel.width-2*gutter, true),
-          suggestions(!character.project.empty() && !composer.active() && draft.text.empty()) {
+          suggestions(available(character) && !composer.active() && draft.text.empty()) {
 #ifndef AGENT_WORLD_PORTABLE
         if (const auto* guide = voice_ui::visible_guide(composer.voice(), notice);
-            guide && draft.paste_error.empty() && !character.project.empty()) {
+            guide && draft.paste_error.empty() && available(character)) {
             settings_label = guide->label;
             suggestions = false;
         }
@@ -53,7 +58,7 @@ struct ConversationLayout {
         send = {left+width-93, voice.y, 93, voice.height};
         delegate = {send.x-101, voice.y, 94, voice.height};
         input = {left, voice.y-8-height, width, height};
-        const float end = character.project.empty() ? bottom-32 : input.y-(suggestions || settings_label ? 46 : 10);
+        const float end = !available(character) ? bottom-32 : input.y-(suggestions || settings_label ? 46 : 10);
         history = {left, panel.y+100, width, end-panel.y-100};
     }
 
@@ -196,7 +201,7 @@ void voice_button(Rectangle r, Font bold, Vector2 mouse, bool listening) {
 
 void draw_prompt(const ConversationLayout& layout, const Character& character, const PromptDraft& draft,
                  const PromptComposer& composer, const std::string& notice, Vector2 mouse, Font regular, Font bold,
-                 bool picking, Hovered& hovered) {
+                 bool picking, Hovered& hovered, const viewer::GatewayEvent* gateway) {
     const auto& voice = composer.voice();
     const auto phase = voice.phase();
     const bool active = phase != VoiceInput::Phase::idle;
@@ -211,10 +216,11 @@ void draw_prompt(const ConversationLayout& layout, const Character& character, c
     const char* placeholder = phase == VoiceInput::Phase::authorizing ? "Wait for Listening..." :
                               phase == VoiceInput::Phase::listening ? "Speak your prompt..." :
                               active ? "Finishing your draft..." : busy ? "Draft a follow-up..." :
+                              gateway ? "Type a prompt..." :
                               character.provider == Provider::codex ? "Type a prompt, $skill or @file..." :
                                                                      "Type a prompt, /skill or @file...";
     if (auto chip = field(layout.input, draft.text, placeholder, regular, draft.cursor, draft.selected,
-                          layout.text,active,references::scan(draft.text),mouse)) hovered = std::move(chip);
+                          layout.text,active,gateway ? std::vector<references::Span>{} : references::scan(draft.text),mouse)) hovered = std::move(chip);
     if (active) {
         const bool listening = phase == VoiceInput::Phase::listening;
         float left = layout.voice.x;
@@ -241,17 +247,18 @@ void draw_prompt(const ConversationLayout& layout, const Character& character, c
     }
     voice_button(layout.voice, bold, mouse, false);
     const bool enabled = draft.sendable();
-    if (enabled) button(layout.send, "Send", bold, mouse, true);
+    if (enabled) button(layout.send, gateway && busy ? "Queue" : "Send", bold, mouse, true);
     else {
         box(layout.send, well);
         const char* action = character.running ? "Working" : character.queued ? "Waiting" : "Send";
         center(bold, action, layout.send, 22, muted);
     }
     {
-        if (enabled) button(layout.delegate, "Delegate", bold, mouse);
+        const auto title = gateway ? "Steer" : "Delegate";
+        if (enabled && (!gateway || gateway->steer)) button(layout.delegate, title, bold, mouse);
         else {
             box(layout.delegate, well);
-            center(bold, "Delegate", layout.delegate, 21, muted);
+            center(bold, title, layout.delegate, 21, muted);
         }
     }
     const auto hint = !draft.paste_error.empty() ? draft.paste_error + " Edit or Esc." :
@@ -260,7 +267,8 @@ void draw_prompt(const ConversationLayout& layout, const Character& character, c
         std::string(voice_ui::shortcut)+" voice   ·   Enter send   ·   Shift+Enter new line";
     const bool warning_visible = !notice.empty() || !draft.paste_error.empty();
     const auto help = !warning_visible && CheckCollisionPointRec(mouse,layout.delegate) ?
-        (enabled ? "Choose who helps before sending" : "Write a mission first, then choose your team") : hint;
+        (gateway ? (gateway->steer ? "Send guidance to this run" : "Needs a steerable run and a verified OpenClaw user") :
+                   (enabled ? "Choose who helps before sending" : "Write a mission first, then choose your team")) : hint;
     float size = 12;
     while (size > 10 && MeasureTextEx(regular, help.c_str(), size, .2f).x > layout.hint.width) --size;
     center(regular, help.c_str(), layout.hint, size, warning_visible ? warning : muted);
@@ -311,6 +319,11 @@ void CharacterPanel::input_conversation(Rectangle body, Rectangle panel, Vector2
                                         CharacterClient& characters, const CharacterState& state,
                                         const Character& character, Font regular) {
     if (clicked(style_button(panel), mouse)) {
+        if (remote_) {
+            close();
+            gateway_.browse(gateway_.pending_review());
+            return;
+        }
         prompt_.leave();
         mode_ = Mode::create;
         editing_ = true;
@@ -344,11 +357,23 @@ void CharacterPanel::input_conversation(Rectangle body, Rectangle panel, Vector2
         }
     }
 #endif
-    if (character.project.empty()) return;
+    if (!available(character)) return;
     if (clicked(right_button(panel, gutter, panel.y+60, 86), mouse)) {
         prompt_.leave();
+        if (remote_) {
+            const auto& thread = gateway_.thread();
+            const auto op = thread.browsing ? "latest" : !painted_run_.empty() ? "stop" :
+                            thread.older ? "older" : "refresh";
+            notice_ = gateway_.send_openclaw(character,op,"",painted_run_);
+            return;
+        }
         parties(characters, state, character);
         scroll_ = 0;
+        return;
+    }
+    if (remote_ && gateway_.thread().browsing) {
+        if (gateway_.thread().older && clicked(layout.send,mouse))
+            notice_=gateway_.send_openclaw(character,"older","",{});
         return;
     }
     const bool shortcut = voice_shortcut();
@@ -410,6 +435,14 @@ void CharacterPanel::input_conversation(Rectangle body, Rectangle panel, Vector2
 #endif
     }
     if (!draft.sendable()) return;
+    if (remote_) {
+        if (action == Action::send || (action == Action::delegate && gateway_.thread().steer)) {
+            notice_ = gateway_.send_openclaw(character, action == Action::send ? "send" : "steer",
+                                              draft.text, painted_run_);
+            chat_.latest();
+        }
+        return;
+    }
     if (action == Action::delegate) {
         notice_.clear();
         if (shift) submit(characters,character,Submission::assigned);
@@ -434,26 +467,32 @@ void CharacterPanel::draw_conversation(Rectangle body, Rectangle panel, Vector2 
         chat_.present(character,ui::inset(preview,5), regular);
         return;
     }
-    button(style_button(panel), "Style", bold, mouse);
+    const auto* remote = remote_ ? &gateway_.thread() : nullptr;
+    if (remote) painted_run_ = remote->run;
+    button(style_button(panel), remote ? (gateway_.pending_review()?"Review":"Chats") : "Style", bold, mouse);
     const auto avatar = character.appearance;
     const auto color = avatar_accent(avatar);
     portrait(portraits_, {panel.x+gutter, panel.y+13, 39, 39}, avatar, character.running, character.orchestrator);
     label(bold, character.name, panel.x+gutter+49, panel.y+7, 26, ink, panel.width-220);
     label(regular, model_label(character), panel.x+gutter+49, panel.y+35, 13, muted, panel.width-220);
     const auto route = [&] {
+        if (remote) return std::string(remote->browsing ? "Earlier messages" : remote->multiple ? "Multiple active runs" :
+            remote->queued ? "Follow-up queued" : character.running ? "Working" : "Replies in OpenClaw");
         if (character.reports_to.empty()) return std::string("Replies in Agent World");
         if (character.reports_to == "@codex") return std::string("Linked Codex chat");
         if (const auto* to = find_character(state, character.reports_to)) return "Reports to " + to->name;
         return std::string("Recipient unavailable");
     }();
-    const auto context = character.project.empty() ? "Unplaced" : projects_.get(character.project);
+    const auto context = remote ? remote->title : character.project.empty() ? "Unplaced" : projects_.get(character.project);
     const bool expandable = body.width > 600;
     const float detailWidth = panel.width-(expandable ? 205 : 135);
     if (expandable) button(expand_button(panel),expanded_ ? "Dock" : "Expand",bold,mouse);
     label(regular, context, panel.x+gutter, panel.y+59, 13, muted, detailWidth);
-    if (!character.project.empty()) {
+    if (available(character)) {
         label(regular, route, panel.x+gutter, panel.y+77, 13, accent, detailWidth);
-        button(right_button(panel, gutter, panel.y+60, 86), "Report to", bold, mouse);
+        const char* caption = !remote ? "Report to" : remote->browsing ? "Latest" :
+            !remote->run.empty() ? "Stop" : remote->older ? "Earlier" : "Refresh";
+        button(right_button(panel, gutter, panel.y+60, 86), caption, bold, mouse);
     }
     auto& draft = prompt_.draft();
     const ConversationLayout layout(panel, character, draft, prompt_, regular, notice);
@@ -467,8 +506,12 @@ void CharacterPanel::draw_conversation(Rectangle body, Rectangle panel, Vector2 
         area.height = menu.menu.y-area.y-6;
         hovered = draw_picker(picker_,menu,mouse,regular,bold);
     }
-    if (!character.project.empty())
-        draw_prompt(layout,character,draft,prompt_,notice,mouse,regular,bold,picking,hovered);
+    if (remote && remote->browsing) {
+        if (remote->older) button(layout.send,"Earlier",bold,mouse);
+        label(regular,"Choose Latest to reply.",layout.voice.x,layout.voice.y+9,14,muted);
+        area.height = layout.voice.y-area.y-8;
+    } else if (available(character))
+        draw_prompt(layout,character,draft,prompt_,notice,mouse,regular,bold,picking,hovered,remote);
     if (const auto* preview = picker_.hover(hovered))
         draw_reference_preview(area,*hovered,*preview,regular,bold);
     // Do not let the click that picked a row start a selection or open a
@@ -487,7 +530,7 @@ void CharacterPanel::draw_conversation(Rectangle body, Rectangle panel, Vector2 
     } else {
         chat_.hide();
         box(area, well);
-        const bool placed = !character.project.empty();
+        const bool placed = available(character);
         const bool roomy = area.height >= 174;
         const float mid = area.x+area.width/2;
         const float y = area.y+area.height/2 + (roomy ? 40 : 0);

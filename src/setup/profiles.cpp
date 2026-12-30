@@ -3,6 +3,7 @@
 #include "providers/claude_hooks.hpp"
 #include "providers/codex_hooks.hpp"
 #include "utf8.hpp"
+#include "path_utf8.hpp"
 
 #include <sqlite3.h>
 #ifdef _WIN32
@@ -358,8 +359,27 @@ void save(const fs::path& file, const Original& original, const std::string& byt
 #endif
 }  // namespace
 
+fs::path remembered_profile(const fs::path& state, Provider which) {
+    const auto saved = read_profile(state / (std::string(name(which)) + "-profile"));
+    if (saved.bytes.empty()) return {};
+    if (!valid_utf8(saved.bytes) || saved.bytes.find_first_of("\r\n\0",0,3) != std::string::npos)
+        io_error();
+    const auto directory = path_from_utf8(saved.bytes);
+    if (!directory.is_absolute() || directory == directory.root_path()) io_error();
+    return directory;
+}
+
+void remember_profile(const fs::path& state, Provider which, const fs::path& directory) {
+    const auto file = state / (std::string(name(which)) + "-profile");
+    const auto original = read_profile(file);
+    const auto bytes = path_utf8(directory);
+    if (original.bytes != bytes) save(file,original,bytes);
+}
+
 ProfilePlan prepare_profile(const fs::path& file, Provider which, const std::string& command,
                             ProfileAction action) {
+    if (which != Provider::codex && which != Provider::claude)
+        throw std::runtime_error("This provider uses its own hook installer.");
     if (!file.is_absolute() || file.filename().empty() || command.empty() || command.size() > 65536 ||
         !valid_utf8(command) || command.find('\0') != std::string::npos) io_error();
     auto original = read_profile(file);

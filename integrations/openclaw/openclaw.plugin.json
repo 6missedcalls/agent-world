@@ -1,0 +1,19 @@
+{
+  "id": "agent-world",
+  "name": "Agent World",
+  "description": "Show selected local agents and their workers on project islands.",
+  "activation": { "onCapabilities": ["hook"] },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "relay": { "type": "string", "minLength": 1 },
+      "stateDir": { "type": "string", "minLength": 1 },
+      "gatewayId": { "type": "string", "minLength": 1, "maxLength": 128 },
+      "projects": {
+        "type": "object",
+        "additionalProperties": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

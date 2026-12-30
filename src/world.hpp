@@ -13,7 +13,10 @@
 
 namespace agent_world {
 
-enum class Provider { codex, claude };
+// Stored as integers in the relay database. Keep existing IDs stable.
+enum class Provider { codex = 0, claude = 1, hermes = 2, openclaw = 3 };
+constexpr auto provider_count = static_cast<std::size_t>(Provider::openclaw) + 1;
+using HookActivity = std::array<std::int64_t, provider_count>;
 enum class EventKind {
     session_start, turn_start, turn_stop, session_end, subagent_start, subagent_stop,
     turn_failed, turn_interrupted
@@ -72,12 +75,23 @@ struct Agent {
     std::int64_t last_child_stop_ms = 0;
 };
 
+// The viewer and setup use the same eligibility rules. Privacy is applied
+// separately for this window, after resolving the exact receipt target.
+enum class ProjectScope { unknown, home, filesystem, workspace, eligible, hidden };
+ProjectScope project_scope(const std::string& root);
+
+struct HookTarget {
+    std::string root;
+    ProjectScope scope = ProjectScope::unknown;
+};
+
 struct Snapshot {
     std::int64_t revision;
     std::vector<Project> projects;
     std::vector<Agent> agents;
     // Last consumed hook for each provider, independent of visible agents.
-    std::array<std::int64_t, 2> hook_activity_ms{};
+    HookActivity hook_activity_ms{};
+    std::array<HookTarget, provider_count> hook_targets{};
 };
 
 class World {

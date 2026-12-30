@@ -168,6 +168,26 @@ void check_island_activity() {
 void check_session_merge() {
     aw::Snapshot snapshot{};
     aw::CharacterState roster;
+    // Observe all four providers with the same session and worker IDs.
+    // Only the managed providers may be replaced by their saved characters.
+    for (const auto provider : {aw::Provider::hermes, aw::Provider::openclaw}) {
+        aw::Agent external{};
+        external.provider = provider;
+        external.session_id = "shared";
+        external.project = aw::name(provider);
+        external.status = aw::Status::idle;
+        snapshot.agents.push_back(external);
+        external.agent_id = "worker";
+        external.project = "/other";
+        external.status = aw::Status::working;
+        snapshot.agents.push_back(external);
+        check(aw::discover_models(provider, [] { return false; }).rows.empty(),
+              "An observer opened a managed provider catalog");
+        aw::Character observed{};
+        observed.provider = provider;
+        check(!aw::run_character(observed, {}, [] { return false; }, {}, {}).error.empty(),
+              "An observer opened a managed provider turn");
+    }
     // Same session ID on both providers. Leave an unrelated hook between
     // replaced sessions, and a worker belonging to only one of the two.
     for (const auto provider : {aw::Provider::codex, aw::Provider::claude}) {
@@ -193,11 +213,16 @@ void check_session_merge() {
     }
     aw::add_characters_to_world(snapshot, roster);
     const auto& agents = snapshot.agents;
-    check(snapshot.projects.size()==1 && agents.size()==4 && agents[0].session_id=="unrelated" &&
-          agents[1].agent_id=="worker" && agents[1].project=="/project" &&
-          agents[2].character_id=="codex" && agents[2].model=="codex-model" && !agents[2].native_children &&
-          agents[3].character_id=="claude" && agents[3].model=="claude-model" && agents[3].native_children==1,
+    check(snapshot.projects.size()==1 && agents.size()==8 && agents[4].session_id=="unrelated" &&
+          agents[5].agent_id=="worker" && agents[5].project=="/project" &&
+          agents[6].character_id=="codex" && agents[6].model=="codex-model" && !agents[6].native_children &&
+          agents[7].character_id=="claude" && agents[7].model=="claude-model" && agents[7].native_children==1,
           "Indexed hook merge discarded a session or crossed provider identities");
+    for (const auto i : {0, 2})
+        check(agents[i].native_children == 1 && agents[i].character_id.empty() &&
+              agents[i + 1].project == aw::name(agents[i].provider) &&
+              agents[i + 1].provider == agents[i].provider,
+              "A worker joined a different provider's island");
 }
 
 aw::Character settled(aw::Characters& characters, const std::string& id) {

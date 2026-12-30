@@ -32,7 +32,7 @@ For a local build, follow [desktop setup](./setup.md). The owner Mac signs and n
 Start from a clean checkout of the reviewed GitHub `main` commit. Sign in to GitHub CLI as `6missedcalls` on the Mac. Install Xcode, CMake and Python 3. Keep automation tokens out of the environment. Put [the art pack](#provide-the-desktop-assets) beside the checkout or in `~/.local/share/agent-world/` as `agent-world-assets-v1.zip`.[^private][^assets]
 
 ```sh
-./release 0.0.2 --dry-run
+./release 0.0.3 --dry-run
 ```
 
 This read-only rehearsal requires a Desktop integration run. It checks the exact commit, all four hosted jobs and the Linux and Windows artifact digests, compares the complete source ZIP to Git, then builds and tests a universal Mac app. A disposable test key exercises the disk image, Sparkle feed, ZIP installer and signed manifest. The rehearsal discards its output without using signing credentials, submitting to Apple or writing to GitHub.[^private][^ci]
@@ -40,12 +40,12 @@ This read-only rehearsal requires a Desktop integration run. It checks the exact
 After [one-time signing setup](#prepare-a-signed-mac-release), run the real command.
 
 ```sh
-./release 0.0.2
+./release 0.0.3
 ```
 
-The Mac signs the app, sends the signed disk image to Apple for notarization and saves verified files under `~/Library/Application Support/Agent World/Releases/v0.0.2-<commit>-<unique>/dist/`. The command prints the exact path. It can request a new desktop build for missing or expired artifacts. It creates no tag, draft or release. Local staging leaves `v0.0.2` available for first publication.[^private][^mac]
+The Mac signs the app, sends the signed disk image to Apple for notarization and saves verified files under `~/Library/Application Support/Agent World/Releases/v0.0.3-<commit>-<unique>/dist/`. The command prints the exact path. It can request a new desktop build for missing or expired artifacts. It creates no tag, draft or release. Local staging leaves `v0.0.3` available for first publication.[^private][^mac]
 
-For another private preview, rerun `./release 0.0.2` from the new reviewed commit while the version has no draft, release or tag. Each run saves a separate folder, even for the same commit. Keep each signed set together. After publishing `0.0.2`, use a new version for the next update.[^private]
+For another private preview, rerun `./release 0.0.3` from the new reviewed commit while the version has no draft, release or tag. Each run saves a separate folder, even for the same commit. Keep each signed set together. After publishing `0.0.3`, use a new version for the next update.[^private]
 
 Match `CMakeLists.txt` and `vcpkg.json`. Fix failed builds and start a fresh run on reviewed main. Partial reruns and skipped jobs are ineligible. Stop if the commit changes.[^version][^guards]
 
@@ -140,7 +140,7 @@ Never paste credentials into an issue, a command transcript or a PR. Base64 is a
 
 Push the reviewed commit to the owner-protected `release-candidate` branch first. After all four checks pass, fast-forward `main` to that same commit. The candidate run retains the tested Windows and Linux packages and source for seven days. The fast-forward reuses its checks without starting another desktop build. The owner Mac verifies the exact commit, original build, jobs, artifact digests and source before signing. Missing or expired packages can be rebuilt by manual dispatch on `main`.[^ci][^private]
 
-Only after the separate public repository has passed the review above, `./release 0.0.2 --publish` stages a draft there. Enable the reviewed owner-only policy with `push`, `workflow_dispatch` and `workflow_call` and the three locked workflows. Approve the signing review and release in GitHub as the owner. The protected workflow reads the staged files, verifies the signed manifest and Mac installer, then attests the exact artifacts. It never receives signing keys or release write permission. The owner Mac rechecks the draft, commit and build before marking the release stable and checking the immutable tag and latest release. Test draft asset access and the complete approval path before relying on this flow.[^private][^release][^sign]
+Only after the separate public repository has passed the review above, `./release 0.0.3 --publish` stages a draft there. Enable the reviewed owner-only policy with `push`, `workflow_dispatch` and `workflow_call` and the three locked workflows. Approve the signing review and release in GitHub as the owner. The protected workflow reads the staged files, verifies the signed manifest and Mac installer, then attests the exact artifacts. It never receives signing keys or release write permission. The owner Mac rechecks the draft, commit and build before marking the release stable and checking the immutable tag and latest release. Test draft asset access and the complete approval path before relying on this flow.[^private][^release][^sign]
 
 If interrupted, inspect drafts and tags before retrying. After publication verify downloads and the Sparkle feed on a clean machine. Enable website links only after verifying release metadata. The command leaves the website and tap untouched.[^private]
 

@@ -116,6 +116,7 @@ public:
     }
 
     bool locked() const { return locked_ || review_; }
+    bool restricted() const { return locked() || solo() || !hidden_.empty(); }
     bool solo() const { return !locked() && solo_.has_value(); }
     bool needs_review() const { return review_; }
     bool accept_change() {

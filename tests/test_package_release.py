@@ -71,6 +71,29 @@ class ReleasePackageTests(unittest.TestCase):
                 path.write_bytes(b"fixture")
         return stage
 
+    def test_observer_resources_are_exact_and_verified(self):
+        installer = (release.ROOT / "script/agent-world.nsi").read_text()
+        sources = set(release.INTEGRATIONS)
+        self.assertEqual(len(sources), 9)
+        for name in sources:
+            native = name.replace("/", "\\")
+            self.assertIn('File "${STAGE}\\bin\\' + native + '"', installer)
+            self.assertIn('Delete "$INSTDIR\\bin\\' + native + '"', installer)
+        for target in release.TARGETS:
+            with self.subTest(target=target):
+                stage = self.stage(target)
+                root = stage / (release.APP + "Resources" if target == "macos-universal" else "bin")
+                self.assertEqual({p.relative_to(root).as_posix() for p in
+                                  (root / "integrations").rglob("*") if p.is_file()}, sources)
+                extra = root / "integrations/openclaw-client/device.json"
+                extra.write_bytes(b"fixture")
+                with self.assertRaisesRegex(ValueError, "Unexpected staged file"):
+                    release.package(stage, self.output, target, VERSION)
+                extra.unlink()
+                (root / "integrations/openclaw-client/bridge.mjs").write_bytes(b"modified")
+                with self.assertRaisesRegex(ValueError, "differs from source"):
+                    release.package(stage, self.output, target, VERSION)
+
     def test_members_permissions_version_and_repeatability(self):
         for target in release.TARGETS:
             with self.subTest(target=target):

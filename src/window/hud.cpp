@@ -264,7 +264,7 @@ void Window::draw_empty(Rectangle map) const {
     card({x-w*.5f,y-55,w,110});
     type_.text(title, {x-type_.width(title,31,true)*.5f,y-40}, 31, ui::gold, true);
     const auto hint = covered ? "Open the settings gear to manage visibility." :
-        retrying_ ? "Waiting for local activity" : "Add a project in Characters or start a coding session.";
+        retrying_ ? "Waiting for local activity" : wizard_.empty_hint(source_snapshot_.get());
     const auto line = [&](const char* text, float top, Color color) {
         const float limit = std::max(0.f,w-18.f);
         type_.text(text, {x-std::min(limit,type_.width(text,14))*.5f,top},14,color,false,limit);
@@ -276,7 +276,8 @@ void Window::draw_empty(Rectangle map) const {
 void Window::draw_character_details(Rectangle party, const Agent& agent) const {
     const auto details = character_details_bounds(party);
     card(details);
-    const char* provider = agent.provider == Provider::codex ? "OpenAI" : "Anthropic";
+    const char* provider = agent.provider == Provider::codex ? "OpenAI" :
+                           agent.provider == Provider::claude ? "Anthropic" : provider_label(agent.provider);
     const auto title = std::string(provider) + "  /  " + (agent.native_children ?
         "Leading " + count_label(agent.native_children,"subagent","subagents") : agent_hint(agent));
     type_.text(title, {details.x + 12, details.y + 8}, 19, foreground, true, details.width - 24);

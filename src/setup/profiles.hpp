@@ -6,6 +6,11 @@
 
 namespace agent_world::setup {
 
+// Private per-provider preference. Never save a path to an executable.
+std::filesystem::path remembered_profile(const std::filesystem::path& state, Provider which);
+void remember_profile(const std::filesystem::path& state, Provider which,
+                      const std::filesystem::path& directory);
+
 enum class ProfileAction { inspect, connect, disconnect };
 
 struct ProfileStatus {

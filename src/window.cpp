@@ -26,7 +26,7 @@ namespace agent_world::viewer {
 bool Window::ready_for_restart() const {
     // The render roster hides projects and merges sessions. Check raw activity.
     const auto feed = feed_.update();
-    return !panel_.busy_for_restart() && !wizard_.busy() && characters_.ready_for_restart() &&
+    return !panel_.busy_for_restart() && !gateway_.busy() && !wizard_.busy() && characters_.ready_for_restart() &&
            updates::hooks_idle(feed.snapshot.get(), feed.retrying, feed.checked_at, updates::Clock::now());
 }
 #endif
@@ -84,6 +84,7 @@ void Window::tick(FrameMode mode) {
     const float time = static_cast<float>(GetTime());
     const auto [focused, minimized] = desktop::state();
     const bool foreground = focused && !minimized;
+    gateway_.poll(panel_);
     bool privacy_changed = false;
     if (time >= next_visibility_check_ || (foreground && !visibility_focused_)) {
         next_visibility_check_ = time + .25;
@@ -93,6 +94,7 @@ void Window::tick(FrameMode mode) {
             // frame can paint projects hidden from another window.
             panel_.cancel_pointer();
             panel_.close();
+            gateway_.hide();
             collection_.close();
             if (settings_.active()) settings_.open();
             visible_roster_.reset();
@@ -148,7 +150,10 @@ void Window::tick(FrameMode mode) {
             target_fps_ = fps;
             SetTargetFPS(fps);
         }
-        if (focused && !privacy_changed) {
+        if (gateway_.visible()) {
+            panel_.cancel_pointer();
+            dragging_map_ = false;
+        } else if (focused && !privacy_changed) {
             handle_input(place, mouse, move, wheel, time);
             if (wizard_.active()) {
                 // Replace Settings immediately without forwarding its click.
@@ -214,6 +219,11 @@ void Window::render(const WindowLayout& place, Vector2 mouse, float time, bool f
         const auto& island=islands_[*selected_];
         collection_.draw(place.body,mouse,type_,island.companion,island.style,time);
     }
+    if (gateway_.visible())
+        gateway_.draw(place.body, type_, focused && !live_resize,
+                      source_snapshot_.get(),settings_.visibility.restricted());
+    else if (!panel_.visible() && !settings_.active() && !collection_.active() && !show_projects_)
+        gateway_.badge(place.body, type_, mouse);
     if (live_resize) {
         // AppKit is already dispatching resize events. Present without polling again.
         rlDrawRenderBatchActive();

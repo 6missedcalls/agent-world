@@ -14,6 +14,18 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 RESOURCES = {"assets/" + name: digest for name, digest in
              json.loads((ROOT / "assets/manifest.json").read_bytes())["files"].items()}
+# Ship only the reviewed adapters, never dependencies or local device state.
+INTEGRATIONS = (
+    "integrations/hermes/observe.py",
+    "integrations/openclaw/index.js",
+    "integrations/openclaw/identity.js",
+    "integrations/openclaw/openclaw.plugin.json",
+    "integrations/openclaw/package.json",
+    "integrations/openclaw-client/actions.mjs",
+    "integrations/openclaw-client/reviews.mjs",
+    "integrations/openclaw-client/gateway.mjs",
+    "integrations/openclaw-client/bridge.mjs",
+)
 TARGETS = ("macos-universal", "linux-x64", "windows-x64")
 APP = "Agent World.app/Contents/"
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
@@ -42,6 +54,7 @@ def layout(target):
         licenses + "md4c/LICENSE.md": "third_party/md4c/LICENSE.md",
         licenses + "raylib/NOTICE.txt": "third_party/raylib/NOTICE.txt",
     }
+    assets.update({resource + path: path for path in INTEGRATIONS})
     required = {licenses + "raylib/LICENSE"}
     if mac:
         binaries = {APP + "MacOS/Agent World", APP + "Helpers/agent-world", APP + "Helpers/agent-world-runner"}

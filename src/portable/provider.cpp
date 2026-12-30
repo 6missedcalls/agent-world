@@ -9,9 +9,7 @@
 #include <cstdlib>
 #include <sstream>
 #include <thread>
-#ifndef _WIN32
 #include "provider_path.hpp"
-#endif
 
 namespace agent_world::provider {
 using namespace std::chrono_literals;
@@ -23,37 +21,6 @@ const json::value& value(Record record) {
     return record ? *static_cast<const json::value*>(record.object) : empty;
 }
 
-#ifdef _WIN32
-// Resolve absolute executables before changing cwd. Don't invoke cmd.exe, a
-// shell, or a project-local .cmd shim with model IDs or messages as arguments.
-std::vector<std::string> command(const std::string& name) {
-    if (path_from_utf8(name).is_absolute()) return {name};
-    const auto path = _wgetenv(L"PATH");
-    std::wistringstream dirs(path ? path : L"");
-    std::wstring item;
-    constexpr auto separator = L';';
-    std::vector<fs::path> locations;
-    while (std::getline(dirs, item, separator)) {
-        if (item.size() >= 2 && item.front() == '"' && item.back() == '"') item = item.substr(1, item.size()-2);
-        if (fs::path(item).is_absolute()) locations.emplace_back(item);
-    }
-    if (auto home = home_directory(); !home.empty()) locations.push_back(home / ".local/bin");
-    for (const auto& dir : locations) {
-        std::error_code ec;
-        const auto exe = dir / (name + ".exe");
-        if (fs::is_regular_file(exe, ec)) return {path_utf8(exe)};
-        if (name == "node") continue;
-        const auto script = dir / "node_modules" /
-            (name == "codex" ? "@openai/codex/bin/codex.js" : "@anthropic-ai/claude-code/cli.js");
-        if (fs::is_regular_file(script, ec)) {
-            auto node = command("node");
-            if (!node.empty()) return {node.front(), path_utf8(script)};
-        }
-    }
-    return {};
-}
-
-#else
 // uv_spawn reads the array synchronously. Keep both the inherited values and
 // the new PATH alive until it returns, without changing other worker threads.
 struct ChildEnvironment {
@@ -62,20 +29,24 @@ struct ChildEnvironment {
     std::vector<std::string> values;
     std::vector<char*> pointers;
 
-    bool prepare(const std::string& path) {
+    bool prepare(const std::string& path, const std::pair<std::string,std::string>& profile) {
         if (uv_os_environ(&entries, &count)) return false;
         for (int i = 0; i < count; ++i) {
-            if (std::string_view(entries[i].name) != "PATH")
-                values.push_back(std::string(entries[i].name) + '=' + entries[i].value);
+            std::string key(entries[i].name);
+#ifdef _WIN32
+            for (auto& c : key) if (c >= 'a' && c <= 'z') c -= 'a'-'A';
+#endif
+            if ((!path.empty() && key=="PATH") || key == profile.first) continue;
+            values.push_back(std::string(entries[i].name) + '=' + entries[i].value);
         }
-        values.push_back("PATH=" + path);
+        if (!path.empty()) values.push_back("PATH=" + path);
+        if (!profile.first.empty()) values.push_back(profile.first + "=" + profile.second);
         for (auto& value : values) pointers.push_back(value.data());
         pointers.push_back(nullptr);
         return true;
     }
     ~ChildEnvironment() { if (entries) uv_os_free_environ(entries, count); }
 };
-#endif
 
 // One loop per background provider task. Neither stream IO nor process waits
 // participate in the window loop. Buffers survive until their write callbacks.
@@ -211,13 +182,10 @@ ProcessResult run_process(const char* tool, const std::string& project,
                           const std::vector<std::string>& arguments,
                           const std::function<bool()>& canceled, const std::function<void(Record)>& event,
                           ProcessChannel* channel) {
-#ifdef _WIN32
-    auto args = command(tool);
-#else
     const ProviderPath resolved(tool);
     std::vector<std::string> args;
-    if (!resolved.executable.empty()) args.push_back(resolved.executable.string());
-#endif
+    if (!resolved.executable.empty()) args.push_back(path_utf8(resolved.executable));
+    if (!resolved.script.empty()) args.push_back(path_utf8(resolved.script));
     if (args.empty()) return {false, "Install the provider CLI on PATH and sign in first."};
     args.insert(args.end(), arguments.begin(), arguments.end());
     std::vector<char*> argv;
@@ -243,13 +211,12 @@ ProcessResult run_process(const char* tool, const std::string& project,
         variables.push_back(nullptr);
         options.env = variables.data();
     }
-#ifndef _WIN32
     ChildEnvironment environment;
-    if (!options.env) {
-        if (!environment.prepare(resolved.path)) return {false, "Could not prepare the CLI environment."};
+    if (!options.env && (!resolved.path.empty() || (channel && !channel->profile.first.empty()))) {
+        if (!environment.prepare(resolved.path, channel ? channel->profile : std::pair<std::string,std::string>{}))
+            return {false, "Could not prepare the CLI environment."};
         options.env = environment.pointers.data();
     }
-#endif
     options.file = argv.front();
     options.args = argv.data();
     options.cwd = cwd.c_str();
@@ -283,7 +250,7 @@ ProcessResult run_process(const char* tool, const std::string& project,
         if (p.exited) {
             if (drain == Clock::time_point::max()) drain = now + 2s;
             if (!p.readers || now >= drain) break;
-        } else if (!stopped && (canceled() || now >= end || p.failed)) {
+        } else if (!stopped && (canceled() || (now >= end && !(channel && channel->persistent)) || p.failed)) {
             stopped = true;
             uv_process_kill(&p.child, SIGKILL);
         } else if (!stopped) {

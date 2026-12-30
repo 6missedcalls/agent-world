@@ -300,6 +300,7 @@ TextEdit type(std::string& value, std::size_t& cursor, bool& selected, std::size
 }
 
 std::string model_label(const Character& character) {
+    if (character.provider == Provider::openclaw) return "OpenClaw  " + character.model;
     if (!character.reported_model.empty()) return character.reported_model;
     return std::string(character.provider == Provider::codex ? "Codex  " : "Claude Code  ") + character.model;
 }

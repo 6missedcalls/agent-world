@@ -112,6 +112,8 @@ static ProcessResult launch(const ProviderPath& provider_path, const std::string
     } else {
         NSMutableDictionary* environment = [NSProcessInfo.processInfo.environment mutableCopy];
         environment[@"PATH"] = ns(provider_path.path);
+        if (channel && !channel->profile.first.empty())
+            environment[ns(channel->profile.first)] = ns(channel->profile.second);
         task.environment = environment;
     }
     task.currentDirectoryURL = [NSURL fileURLWithPath:ns(project) isDirectory:YES];
@@ -169,7 +171,7 @@ static ProcessResult launch(const ProviderPath& provider_path, const std::string
                     }
                 }
             }
-            if (!stopped && (oversized || canceled() || now >= end)) {
+            if (!stopped && (oversized || canceled() || (now >= end && !(channel && channel->persistent)))) {
                 stopped = true;
                 stop_time = now;
                 if (task.running) [task terminate];

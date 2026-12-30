@@ -3,7 +3,7 @@ type: Playbook
 title: Build and verify a change
 description: Select local tests and platform checks, then record exactly which behavior they establish.
 tags: [testing, build, ci, fixtures, desktop]
-generated: { by: "process:codex", at: "2026-12-29T00:25:00Z" }
+generated: { by: "process:codex", at: "2026-12-30T17:08:30Z" }
 sources:
   - { id: setup, resource: "repo:tests/test_setup.py" }
   - { id: path-test, resource: "repo:tests/test_provider_path.py" }
@@ -119,6 +119,10 @@ A failing check, a missing required desktop test, a skipped CTest entry or a cha
 | A second consumer drains an event before watch sees it | Require the terminal reader to notice another reader’s commit within a second.[^relay] |
 
 Each desktop run must include `agent-world-setup-profiles`, `agent-world-setup-wizard` and `agent-world-setup-delivery`. Run them with `ctest --test-dir build-check -C Release -R agent-world-setup- --no-tests=error --output-on-failure`. Fixtures use temporary homes and native provider stand-ins to exercise the real hook commands, upgrades, receipts and disconnects. Check provider trust and native permission dialogs separately on the target system.[^setup]
+
+For a desktop check, use a disposable account with the default world. Launch from Finder, Windows Start or the Linux application menu, then compare a terminal launch. On Arch or CachyOS include Plasma and a shell with a user-managed Node installation. Check both standard and custom provider folders. Confirm that inspection leaves settings intact, that choosing between profiles changes only the chosen one, and that a skipped check can be reopened from Connections.[^setup]
+
+Keep an existing CLI session open during installation. Start a fresh one, review approvals and try tasks from home and then a local project. Verify each provider independently. Check the 30-second advice, read-only retest, hidden and Solo islands, long paths and the minimum window size. See [connection diagnostics](./setup.md#check-a-missing-connection).[^setup]
 
 The installer suite also checks a selective upgrade against a broken shared relay and a candidate that ignores the requested state directory.[^relay]
 

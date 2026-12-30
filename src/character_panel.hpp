@@ -23,11 +23,12 @@
 namespace agent_world {
 
 class IdleCharacters;
+namespace viewer { class GatewayPanel; }
 
 class CharacterPanel {
 public:
-    CharacterPanel(const AvatarPortraits& portraits, const ProjectLabels& projects)
-        : portraits_(portraits), projects_(projects) {}
+    CharacterPanel(const AvatarPortraits& portraits, const ProjectLabels& projects, viewer::GatewayPanel& gateway)
+        : gateway_(gateway), portraits_(portraits), projects_(projects) {}
     ~CharacterPanel() { stopping_ = true; }
     bool visible() const;
     bool dictating() const { return prompt_.active(); }
@@ -53,6 +54,11 @@ public:
     void close() { ++view_; prompt_.leave(); mode_ = Mode::closed; pending_drag_.clear(); }
     void conversation(const Character& character, bool dictate = false);
     void poll_command();
+    void gateway_receipt(const std::string& id, const std::string& sent, const std::string& notice);
+    void disconnect_gateway() {
+        if (remote_ && mode_ == Mode::conversation) close();
+        prompt_.forget_gateway_drafts();
+    }
     void sync(CharacterClient& characters, const CharacterState& state);
     std::string take_arrival() { return std::exchange(arrival_, {}); }
     static bool voice_shortcut();
@@ -128,6 +134,10 @@ private:
     std::string trust_project_;
     Submission pending_submission_ = Submission::message;
     std::optional<TeamWatch> watch_;
+    viewer::GatewayPanel& gateway_;
+    bool remote_ = false;
+    std::string painted_run_;
+    const Character* current(const CharacterState& state) const;
     const AvatarPortraits& portraits_;
     const ProjectLabels& projects_;
     std::array<Appearance, 3> looks_{};

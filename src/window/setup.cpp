@@ -10,7 +10,7 @@ namespace agent_world::viewer {
 
 void Window::setup_frame(bool interactive, bool live_resize, float time) {
     if (wizard_.active() && !live_resize) {
-        wizard_.tick(interactive, feed_.update().snapshot.get());
+        wizard_.tick(interactive, feed_.update().snapshot.get(), &settings_.visibility);
         if (wizard_.take_demo()) {
             sample_ = std::make_unique<setup::Sample>(time);
             scene_.visibility_changed();
@@ -18,6 +18,7 @@ void Window::setup_frame(bool interactive, bool live_resize, float time) {
             scene_.sync(sample_->islands(), {}, true, time);
             interactive = false;  // Consume the click that opened the sample.
         } else if (!wizard_.active()) {
+            if (wizard_.take_watch()) gateway_.watch();
             // Present the world on dismissal without routing the same input twice.
             render(layout(GetScreenWidth(), GetScreenHeight()), {-1,-1}, time, false, false);
             return;

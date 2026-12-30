@@ -79,14 +79,18 @@ CharacterResult Session::finish(const ProcessResult& process, bool finished, boo
 namespace agent_world {
 
 ModelDiscovery discover_models(Provider provider, const std::function<bool()>& canceled) {
-    return provider == Provider::codex ? provider::codex_models(canceled) : provider::claude_models(canceled);
+    if (provider == Provider::codex) return provider::codex_models(canceled);
+    if (provider == Provider::claude) return provider::claude_models(canceled);
+    return {{}, "This connection only displays activity."};
 }
 
 CharacterResult run_character(const Character& character, const CharacterInput& prompt,
                               const std::function<bool()>& canceled,
                               const std::function<CharacterInput(bool)>& next_input, const CharacterUpdate& update) {
     provider::Session session(character, prompt, canceled, next_input, update);
-    return character.provider == Provider::codex ? session.run_codex() : session.run_claude();
+    if (character.provider == Provider::codex) return session.run_codex();
+    if (character.provider == Provider::claude) return session.run_claude();
+    return {{}, {}, {}, "This connection only displays activity."};
 }
 
 }  // namespace agent_world

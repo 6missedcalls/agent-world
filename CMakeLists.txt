@@ -3,7 +3,7 @@ option(AGENT_WORLD_BUILD_WINDOW "Build the raylib game and voice composer" OFF)
 if(AGENT_WORLD_BUILD_WINDOW)
     list(APPEND VCPKG_MANIFEST_FEATURES window)
 endif()
-project(AgentWorld VERSION 0.0.2 LANGUAGES CXX)
+project(AgentWorld VERSION 0.0.3 LANGUAGES CXX)
 include(CTest)
 if(MSVC AND VCPKG_TARGET_TRIPLET STREQUAL "x64-windows-static")
     # The relay is copied out of the app. Neither executable may rely on
@@ -65,7 +65,7 @@ aw_target(agent-world-state)
 target_include_directories(agent-world-state PUBLIC src)
 if(WIN32)
     target_sources(agent-world-state PRIVATE src/windows.cpp)
-    target_link_libraries(agent-world-state PRIVATE advapi32 shell32)
+    target_link_libraries(agent-world-state PRIVATE advapi32 shell32 ole32 uuid)
     find_package(unofficial-sqlite3 CONFIG QUIET)
 endif()
 if(TARGET unofficial::sqlite3::sqlite3)
@@ -121,9 +121,30 @@ if(AGENT_WORLD_BUILD_WINDOW)
     add_executable(agent-world-window src/window.cpp src/island_settings.cpp src/pets/pet_collection.cpp
         src/world_scene.cpp src/plot_props.cpp src/neon_island.cpp src/character_panel.cpp
         src/window/feed.cpp src/window/navigation.cpp src/window/hud.cpp
+        src/window/gateway_link.cpp src/window/gateway_panel.cpp
         src/panel/controls.cpp src/panel/creator.cpp src/panel/conversation.cpp src/panel/delegation.cpp)
     aw_target(agent-world-window)
     target_link_libraries(agent-world-window PRIVATE agent-world-avatars)
+    # Keep integration scripts beside the bundled font. Package only reviewed
+    # sources, never local dependencies, caches or device files.
+    foreach(script IN ITEMS hermes/observe.py openclaw/index.js openclaw/identity.js
+            openclaw/openclaw.plugin.json openclaw/package.json
+            openclaw-client/actions.mjs openclaw-client/reviews.mjs openclaw-client/gateway.mjs openclaw-client/bridge.mjs)
+        set(file "${CMAKE_CURRENT_SOURCE_DIR}/integrations/${script}")
+        get_filename_component(folder "${script}" DIRECTORY)
+        # Script-only edits must run the post-build copy or macOS signing step.
+        set_property(TARGET agent-world-window APPEND PROPERTY LINK_DEPENDS "${file}")
+        if(apple_app)
+            set_source_files_properties("${file}" PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/integrations/${folder}")
+            target_sources(agent-world-window PRIVATE "${file}")
+        else()
+            add_custom_command(TARGET agent-world-window POST_BUILD
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:agent-world-window>/integrations/${folder}"
+                COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${file}"
+                    "$<TARGET_FILE_DIR:agent-world-window>/integrations/${script}" VERBATIM)
+            install(FILES "${file}" DESTINATION "bin/integrations/${folder}" COMPONENT game)
+        endif()
+    endforeach()
     if(apple_app)
         include(cmake/AppleWindow.cmake)
     else()
@@ -139,6 +160,14 @@ endif()
 
 if(BUILD_TESTING)
     find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
+    find_program(AW_NODE_EXECUTABLE node)
+    if(AW_NODE_EXECUTABLE)
+        execute_process(COMMAND "${AW_NODE_EXECUTABLE}" --version OUTPUT_VARIABLE aw_node_version)
+        if(aw_node_version MATCHES "^v([0-9]+)" AND CMAKE_MATCH_1 GREATER_EQUAL 22)
+            add_test(NAME agent-world-gateway
+                COMMAND "${AW_NODE_EXECUTABLE}" --test "${CMAKE_CURRENT_SOURCE_DIR}/tests/openclaw_gateway.mjs")
+        endif()
+    endif()
     add_test(NAME agent-world-integration
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_agent_world.py"
                 "$<TARGET_FILE:agent-world>")

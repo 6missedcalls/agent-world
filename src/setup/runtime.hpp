@@ -3,6 +3,7 @@
 #include "world.hpp"
 
 #include <functional>
+#include <utility>
 
 namespace agent_world::setup {
 
@@ -19,6 +20,7 @@ void deploy_relay(const std::filesystem::path& state, const std::filesystem::pat
 // Only called with an absolute packaged binary or a known provider name.
 // Returns stdout only, bounded in size and time. Never surface CLI diagnostics.
 std::string probe(const std::string& executable, const std::filesystem::path& directory,
-                  const std::vector<std::string>& arguments, std::string input = {});
+                  const std::vector<std::string>& arguments, std::string input = {},
+                  std::pair<std::string, std::string> profile = {});
 
 }  // namespace agent_world::setup

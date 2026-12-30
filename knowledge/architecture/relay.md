@@ -1,12 +1,13 @@
 ---
 type: Reference
 title: Hook relay and project discovery
-description: Trace Codex and Claude Code events from the local hooks to project islands, agent state and the terminal snapshot.
-tags: [codex, claude-code, hooks, sqlite, events, projects, state]
-generated: { by: "process:codex", at: "2026-12-29T06:08:00Z" }
+description: Trace local hooks to project islands, agent state and the terminal snapshot.
+tags: [codex, claude-code, hermes, openclaw, hooks, sqlite, events, projects, state]
+generated: { by: "process:codex", at: "2026-12-30T17:08:30Z" }
 sources:
   - { id: claude-hooks, resource: "repo:src/providers/claude_hooks.hpp" }
   - { id: codex-hooks, resource: "repo:src/providers/codex_hooks.hpp" }
+  - { id: observers, resource: "repo:src/providers/observer_hooks.hpp" }
   - { id: cli, resource: "repo:src/main.cpp" }
   - { id: apple, resource: "repo:src/apple/hook_json.mm" }
   - { id: portable, resource: "repo:src/portable/hook_json.cpp" }
@@ -21,7 +22,11 @@ The `agent-world` executable serves both producers and consumers. A producer run
 
 Codex and Claude Code each have an event table defining accepted names, the permitted target and any immediate response. The shared relay validates field bounds and persists the normalized event. Adding support for a new provider event requires a matching installer entry and a provider-specific test.[^codex-hooks][^claude-hooks][^tests]
 
-To verify a connection even if a session starts and ends between frames, a consumer saves the latest event time per provider in `hook_receipts` in the same transaction as the drain. The first upgraded consumer seeds these times from existing sessions. Simulator sessions beginning with `demo-` are excluded. The GUI reads this evidence independently of which projects are visible. The terminal snapshot format stays the same.[^world]
+The [Hermes Agent and OpenClaw integration](./observer-integrations.md) adds `hook hermes` and `hook openclaw`. Their local adapters use the names from the snapshot column below as `hook_event_name`. Only worker start and stop carry a child ID. Both adapters return silently. Use a separate test state directory while older viewers are installed.[^observers]
+
+The consumer records the latest non-demo event time per provider in `hook_receipts` in the same transaction as the drain. It also records the existing island key for the resolved root and the matching event time. This adds no second path, session identifier or prompt. A late, older event cannot replace the latest result. Equal timestamps follow inbox order. Sessions beginning with `demo-` never prove delivery.[^world]
+
+Older databases retain their receipt times. The viewer reports an unknown folder if the key is absent, ambiguous, missing from the project list or out of date because an older consumer advanced the receipt time. It never infers the folder from unrelated project history. Map visibility is checked separately. The terminal snapshot format stays the same.[^world]
 
 ## Schema
 
@@ -70,7 +75,7 @@ On Windows, hooks to the same database take turns opening, writing and closing t
 
 A consumer reads up to 32 entries in sequence order and resolves paths before taking the write lock. It deletes each queued sequence and applies it only when that deletion succeeds. A competing consumer can therefore process a batch first. Changes, removals and one revision increment for a nonempty batch commit together.[^world]
 
-Project discovery starts at the normalized working directory and walks upward to the nearest regular file or directory named `.git`. It checks the marker without reading its contents. A linked worktree’s marker file gives it its own root. Without a marker the directory itself becomes the project. A manually added character project can use a more specific folder than the enclosing repository.
+Project discovery starts at the normalized working directory and walks upward to the nearest regular file or directory named `.git`. It stops before the account home and filesystem root so a dotfiles repository cannot absorb unrelated projects. It checks the marker without reading its contents. A linked worktree’s marker file gives it its own root. Without a marker the directory itself becomes the project. A manually added character project can use a more specific folder than the enclosing repository.[^world]
 
 ## Read a snapshot
 
@@ -88,3 +93,4 @@ Project discovery starts at the normalized working directory and walks upward to
 [^windows]: Database identity and hook writer coordination in `src/windows.cpp`.
 [^codex-hooks]: Codex lifecycle and acknowledgement rules in `src/providers/codex_hooks.hpp`.
 [^claude-hooks]: Claude Code lifecycle rules in `src/providers/claude_hooks.hpp`.
+[^observers]: Shared adapter contract in `src/providers/observer_hooks.hpp`.

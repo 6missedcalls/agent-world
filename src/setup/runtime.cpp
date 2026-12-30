@@ -26,10 +26,12 @@ namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
 std::string probe(const std::string& executable, const fs::path& directory,
-                  const std::vector<std::string>& arguments, std::string input) {
+                  const std::vector<std::string>& arguments, std::string input,
+                  std::pair<std::string, std::string> profile) {
     provider::ProcessChannel channel;
     std::string bytes;
     channel.output = &bytes;
+    channel.profile = std::move(profile);
     if (!input.empty()) {
         // An older relay may ignore --state-dir. Even its default world
         // must stay inside the temporary workspace.

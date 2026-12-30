@@ -196,13 +196,13 @@ void add_characters_to_world(Snapshot& world, const CharacterState& state) {
     // Index the raw sessions once. A linked avatar takes the place of one
     // hook, without moving the remaining vector for every managed character.
     const auto raw_count = world.agents.size();
-    std::unordered_map<std::string, std::size_t> hooks[2];
+    std::unordered_map<Provider, std::unordered_map<std::string, std::size_t>> hooks;
     std::vector<bool> replaced(raw_count);
     world.agents.reserve(raw_count + state.characters.size());
     for (std::size_t i = 0; i < raw_count; ++i) {
         auto& agent = world.agents[i];
         if (!agent.character_id.empty()) continue;
-        if (agent.agent_id.empty()) hooks[agent.provider == Provider::codex].emplace(agent.session_id, i);
+        if (agent.agent_id.empty()) hooks[agent.provider].emplace(agent.session_id, i);
         agent.appearance = generated_look(agent.session_id, agent.agent_id);
     }
     std::unordered_set<std::string> roots;
@@ -220,7 +220,7 @@ void add_characters_to_world(Snapshot& world, const CharacterState& state) {
             c.completed_replies};
         if (c.queued && !c.running && c.activity == Activity::ordinary) avatar.activity = Activity::queued;
         if (!c.session.empty()) {
-            const auto& candidates = hooks[c.provider == Provider::codex];
+            const auto& candidates = hooks[c.provider];
             const auto match = candidates.find(c.session);
             if (match != candidates.end() && !replaced[match->second]) {
                 replaced[match->second] = true;
@@ -256,18 +256,18 @@ void add_characters_to_world(Snapshot& world, const CharacterState& state) {
     world.agents.resize(keep);
     // Hooks identify children by (provider, parent session, child ID). Match
     // after replacing managed sessions so the flag belongs to the right avatar.
-    std::unordered_map<std::string,Agent*> parents[2];
+    std::unordered_map<Provider, std::unordered_map<std::string, Agent*>> parents;
     for (auto& parent : world.agents) {
         if (!parent.agent_id.empty() || parent.status==Status::ended || parent.status==Status::stale) continue;
         if (parent.status==Status::idle)
             parent.last_event_ms=std::max(parent.last_event_ms,parent.last_child_stop_ms);
         const auto& session=parent.character_id.empty()?parent.session_id:parent.provider_session;
-        if (!session.empty()) parents[parent.provider==Provider::codex].emplace(session,&parent);
+        if (!session.empty()) parents[parent.provider].emplace(session,&parent);
     }
     for (auto& child : world.agents) {
         if (child.agent_id.empty() || (child.status!=Status::working &&
             child.last_event!=EventKind::subagent_stop)) continue;
-        const auto& candidates=parents[child.provider==Provider::codex];
+        const auto& candidates=parents[child.provider];
         const auto it=candidates.find(child.session_id);
         if (it==candidates.end()) continue;
         auto& parent=*it->second;
@@ -723,6 +723,8 @@ std::shared_ptr<const CharacterState> Characters::snapshot() const {
 
 std::string Characters::create(std::string name, const CharacterModel& model, bool orchestrator,
                                Appearance appearance) {
+    if (model.provider != Provider::codex && model.provider != Provider::claude)
+        return "Choose a provider that supports managed characters.";
     if (!appearance.valid()) return "Choose a valid appearance.";
     name = trim(std::move(name));
     if (name.empty()) return "Enter a character name.";

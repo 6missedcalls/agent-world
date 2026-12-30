@@ -2,6 +2,7 @@
 
 #include "game_ui.hpp"
 #include "typography.hpp"
+#include "island_visibility.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -22,12 +23,25 @@ void center(const Typography& type, const std::string& label, Rectangle r,
     type.text(label,{r.x+(r.width-width)/2,r.y+(r.height-size)/2},size,color,bold,r.width);
 }
 
-void paragraph(const Typography& type, const std::string& text, Rectangle box, float size) {
+void paragraph(const Typography& type, const std::string& text, Rectangle box, float size, int* scroll) {
     for (; size>=13; --size) {
         const auto lines = wrap_text(text,type.regular(),box.width,true,size);
         if (size>13 && (size+3)*lines.size()>box.height) continue;
-        for (const auto& part : lines) {
+        int start = 0;
+        if (scroll) {
+            const auto capacity = static_cast<int>((box.height+3)/(size+3));
+            const auto overflow = static_cast<int>(lines.size()) - capacity;
+            *scroll = std::clamp(*scroll,0,overflow>0 ? overflow+1 : 0);
+            start = *scroll;
+            if (overflow>0) {
+                box.height -= size+3;
+                const auto more = start>overflow ? "Scroll up for the start" : "Scroll or Page Down for more";
+                type.text(more,{box.x,box.y+box.height+3},size,green,false,box.width);
+            }
+        }
+        for (auto i=static_cast<std::size_t>(start); i<lines.size(); ++i) {
             if (box.height<size) break;
+            const auto& part = lines[i];
             type.text(std::string_view(text).substr(part.start,part.end-part.start),{box.x,box.y},
                       size,lilac,false,box.width);
             box.y += size+3;
@@ -131,7 +145,8 @@ void paint_cell(const Typography& type, const Cell& cell, Slot slot, Rectangle a
         arrow(dx,cy,-1,gold);
         DrawRectangleRec({dx,cy-1,15,2},gold);
     }
-    const bool details=cell.command==Command::details || cell.command==Command::help;
+    const bool details=cell.command==Command::details || cell.command==Command::help ||
+                       cell.command==Command::paths || cell.command==Command::edit;
     const float right_edge=at.x+at.width-(details?35:15);
     const float room=right_edge-end-(copy?40:9);
     float size=compact ? 14.f : 16.f;
@@ -164,7 +179,7 @@ void Wizard::submit() {
     // Reuse it on reentry so a future replacement cannot block the UI.
     if (!job_.valid()) {
         try {
-            job_ = std::async(std::launch::async, configure, state_, flow_.action, flow_.selected);
+            job_ = std::async(std::launch::async, configure, state_, flow_.action, flow_.selected, flow_.locations);
         } catch (const std::exception&) {
             flow_.page = Page::failure;
         }
@@ -174,27 +189,34 @@ void Wizard::submit() {
 
 void Wizard::update() {
     card_ = flow_.card();
+    path_line_ = 0;
     changed_ = GetTime();
     copied_until_ = 0;
     focus_ = primary;
-    if (flow_.page == Page::consent || flow_.page == Page::remove) focus_ = left;
+    if (flow_.page == Page::consent || flow_.page == Page::remove || flow_.page == Page::edit) focus_ = left;
     if (card_.cells[focus_].command == Command::none) focus_ = card_.next(focus_,1);
 }
 
 void Wizard::activate(Command command, Slot slot) {
     if (command == Command::none) return;
-    if (command == Command::close || command == Command::demo) {
+    // A double-click must never authorize a write or skip the connection check.
+    if ((command == Command::connect || command == Command::disconnect || command == Command::use ||
+         (flow_.page==Page::verify && command==Command::close && slot==primary)) && GetTime()-changed_<.35)
+        return;
+    if (command == Command::close || command == Command::demo || command == Command::watch) {
         std::error_code error;
         std::filesystem::create_directory(state_/marker,error);
         active_ = false;
         demo_ = command == Command::demo;
+        watch_ = command == Command::watch;
+    } else if (command == Command::paste) {
+        const auto text = GetClipboardText();
+        flow_.input(text ? text : "");
+        update();
     } else if (command == Command::copy) {
         SetClipboardText(card_.cells[slot].label.c_str());
         copied_until_ = GetTime()+1.4;
     } else {
-        // Don't let a double click on Continue also authorize profile changes.
-        if ((command == Command::connect || command == Command::disconnect) && GetTime()-changed_<.35)
-            return;
         flow_.perform(command,slot,now_ms());
         if (flow_.page == Page::busy) submit();
         else update();
@@ -202,20 +224,48 @@ void Wizard::activate(Command command, Slot slot) {
     }
 }
 
-void Wizard::tick(bool interactive, const Snapshot* incoming) {
+void Wizard::tick(bool interactive, const Snapshot* incoming, const IslandVisibility* visibility) {
     if (!active_) return;
+    const auto now = now_ms();
+    if (flow_.restrict_paths(visibility && visibility->restricted())) update();
+    const auto observe = [&] {
+        if (!incoming) return flow_.observe({},now);
+        std::array<ProjectScope,2> scopes{};
+        for (std::size_t i=0; i<scopes.size(); ++i) {
+            const auto& target = incoming->hook_targets[i];
+            scopes[i] = visibility && !visibility->visible(target.root) ? ProjectScope::hidden : target.scope;
+        }
+        return flow_.observe(incoming->hook_activity_ms,now,scopes);
+    };
     if (job_.valid() && job_.wait_for(std::chrono::seconds::zero()) == std::future_status::ready) {
         try {
-            if (flow_.complete(job_.get())) return activate(Command::close, dismiss);
-            if (incoming) flow_.observe(incoming->hook_activity_ms, now_ms());
+            flow_.complete(job_.get(),now);
+            observe();
         } catch (const std::exception&) {
             flow_.page = Page::failure;
         }
         update();
         return;
     }
-    if (incoming && flow_.observe(incoming->hook_activity_ms, now_ms())) card_ = flow_.card();
+    if (observe()) card_ = flow_.card();
     if (!interactive) return;
+    if (flow_.page==Page::edit || flow_.page==Page::paths) {
+        const auto wheel = GetMouseWheelMove();
+        if (wheel<0 || IsKeyPressed(KEY_PAGE_DOWN)) ++path_line_;
+        if (wheel>0 || IsKeyPressed(KEY_PAGE_UP)) --path_line_;
+    }
+    if (flow_.page==Page::edit) {
+        if (IsFileDropped()) {
+            const auto files = LoadDroppedFiles();
+            flow_.input(files.count==1 ? files.paths[0] : "");
+            UnloadDroppedFiles(files);
+            update();
+            return;
+        }
+        if (IsKeyPressed(KEY_V) && (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL) ||
+                                    IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_RIGHT_SUPER)))
+            return activate(Command::paste, first);
+    }
     if (IsKeyPressed(KEY_ESCAPE)) return activate(flow_.escape(),dismiss);
     const bool next = IsKeyPressed(KEY_TAB) || IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_RIGHT);
     const bool prev = IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_LEFT) ||
@@ -230,7 +280,7 @@ void Wizard::tick(bool interactive, const Snapshot* incoming) {
     }
 }
 
-void Wizard::draw(const Typography& type) const {
+void Wizard::draw(const Typography& type) {
     if (!active_) return;
     const int width=GetScreenWidth(), height=GetScreenHeight();
     const float t=static_cast<float>(GetTime());
@@ -245,13 +295,14 @@ void Wizard::draw(const Typography& type) const {
     const float x=layout.body.x;
     const float y=layout.bounds[dismiss].y+14;
     type.text(card_.section,{x,y-11},22,green,true);
-    if (card_.progress) {
+    if (card_.progress && card_.cells[observers].label.empty()) {
         for (int i=0;i<2;++i)
             cut({layout.bounds[dismiss].x-77+i*33,y-3,28,6},i<card_.progress ? green : tile,1);
     }
     const float title=layout.compact ? 32 : 39;
     type.text(card_.title,{x,layout.body.y-title-6},title,cream,true,layout.body.width);
-    paragraph(type,card_.body,layout.body,layout.compact ? 16.f : 18.f);
+    const bool paths = flow_.page==Page::paths || flow_.page==Page::edit;
+    paragraph(type,card_.body,layout.body,layout.compact ? 16.f : 18.f,paths ? &path_line_ : nullptr);
     if (flow_.page==Page::busy && flow_.action!=Action::connect) {
         const auto box=layout.bounds[first];
         work_signal(box.x+box.width/2,box.y+box.height/2,4,t,false);

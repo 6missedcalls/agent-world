@@ -77,6 +77,8 @@ bool parse_json(const std::string& bytes, const std::function<void(Record)>& vis
 struct ProcessChannel {
     std::string pending;
     bool done = false;
+    // The Gateway helper is tied to the viewer lifetime, not a provider turn.
+    bool persistent = false;
     std::function<void()> poll;
     // Short setup probes produce plain text, sometimes without a newline.
     // The caller owns this buffer for the lifetime of the synchronous call.
@@ -84,6 +86,8 @@ struct ProcessChannel {
     // Nonempty only for the disposable relay check. Replace the child
     // environment without mutating the GUI or concurrent provider sessions.
     std::vector<std::pair<std::string, std::string>> environment;
+    // Only setup probes can select a user profile for this child.
+    std::pair<std::string, std::string> profile;
     bool capture(const char* data, std::size_t size) {
         if (output->size() + size > 64 * 1024) return false;
         output->append(data, size);

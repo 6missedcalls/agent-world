@@ -1,7 +1,10 @@
 #include "setup/wizard_flow.hpp"
+#include "path_utf8.hpp"
+#include "utf8.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <utility>
 
 namespace agent_world::setup::wizard {
@@ -12,6 +15,27 @@ constexpr std::int64_t recent_ms = 15 * 60 * 1000;
 
 Cell button(const char* label, Command action) { return {label, {}, action}; }
 }  // namespace
+
+const char* project_hint(ProjectScope scope) {
+    switch (scope) {
+        case ProjectScope::eligible: return "Island ready";
+        case ProjectScope::home: return "Home folder excluded";
+        case ProjectScope::filesystem: return "Drive root excluded";
+        case ProjectScope::workspace: return "Temporary workspace";
+        case ProjectScope::hidden: return "Check map visibility";
+        case ProjectScope::unknown: return "Hook received";
+    }
+    return "Hook received";
+}
+
+const char* observer_hint(const Snapshot* snapshot, Provider provider, std::int64_t now) {
+    const auto i = static_cast<std::size_t>(provider);
+    if (!snapshot || i >= provider_count) return "No activity yet";
+    const auto stamp = snapshot->hook_activity_ms[i];
+    if (stamp<=0 || stamp>now) return "No activity yet";
+    if (stamp<now-recent_ms) return "No recent activity";
+    return project_hint(snapshot->hook_targets[i].scope);
+}
 
 Slot Card::next(Slot current, int direction) const {
     for (int n=0; n<count; ++n) {
@@ -42,6 +66,7 @@ Layout::Layout(float width, float height) {
     bounds[second] = {bx,bounds[primary].y-gap*2-row,bw,row};
     bounds[first] = {bx,bounds[second].y-gap-row,bw,row};
     bounds[dismiss] = {bx+bw-68,y+(compact ? 10.f : 17.f),68,29};
+    bounds[observers] = {bounds[dismiss].x-174,bounds[dismiss].y,164,29};
     const float top = y+(compact ? 77.f : 100.f);
     body = {bx, top, bw, bounds[first].y-top-gap};
 }
@@ -60,20 +85,25 @@ bool Flow::registered(std::size_t i) const { return tools_[i].installed || tools
 void Flow::home() {
     page = action == Action::connect || registered(0) || registered(1) ? Page::manage : Page::choose;
     for (std::size_t i=0;i<tools_.size();++i)
-        selected[i] = tools_[i].available && !tools_[i].failed && !excluded_[i];
+        selected[i] = tools_[i].available && !tools_[i].failed && !tools_[i].choose_profile && !excluded_[i];
 }
 
 void Flow::inspect(std::int64_t now) {
     page = Page::busy;
+    after_scan_ = Page::manage;
+    late_ = false;
+    input_.clear();
     action = Action::inspect;
     feedback_.clear();
     received = {};
+    last_ = {};
+    scope_ = {};
     excluded_ = {};
     opened_ = now;
     selected = {};
 }
 
-bool Flow::complete(Report report) {
+void Flow::complete(Report report, std::int64_t now) {
     tools_ = std::move(report);
     std::string failures;
     for (std::size_t i=0; i<tools_.size(); ++i) {
@@ -87,42 +117,108 @@ bool Flow::complete(Report report) {
         if ((action != Action::inspect && selected[i]) || !tool.installed || tool.failed || tool.partial) {
             received[i] = false;
             since_[i] = std::max(since_[i], opened_);
+            if (action==Action::connect && selected[i])
+                since_[i] = std::max(since_[i], tool.connected_ms ? tool.connected_ms : now);
         }
     }
     if (action == Action::disconnect) {
         if (registered(current) || tools_[current].failed) {
             page = Page::tool;
             feedback_ = "Removal incomplete. " + tools_[current].message;
-            return false;
+            return;
         }
         received[current] = false;
         feedback_ = std::string(names[current])+" hooks removed. Your other settings were kept.";
     }
-    const bool enter = action == Action::connect && (selected[0] || selected[1]) && failures.empty();
     if (!failures.empty()) feedback_ = std::move(failures);
+    else if (action==Action::connect && (selected[0] || selected[1])) {
+        waiting_since_ = now;
+        late_ = false;
+        page = Page::verify;
+        return;
+    }
+    if (action==Action::inspect && after_scan_!=Page::manage) {
+        page = after_scan_;
+        after_scan_ = Page::manage;
+        return;
+    }
     home();
-    return enter;
 }
 
-bool Flow::observe(const std::array<std::int64_t, 2>& latest, std::int64_t now) {
-    if (page == Page::busy || page == Page::failure) return false;
-    bool changed = false;
+bool Flow::observe(const HookActivity& latest, std::int64_t now,
+                   std::array<ProjectScope,2> scopes) {
+    if (page==Page::busy || page==Page::failure) return false;
+    const bool late = page==Page::verify && now-waiting_since_>=30000;
+    bool changed = late != late_;
+    late_ = late;
     for (std::size_t i=0; i<received.size(); ++i) {
-        // Existing connections can show recent receipts. An install or repair
-        // sets a stricter floor for that tool, including on Settings reentry.
-        const bool active = tools_[i].installed && !tools_[i].partial && !tools_[i].failed &&
-            latest[i] > since_[i] && latest[i] <= now && latest[i] >= now-recent_ms;
-        if (received[i] != active) {
-            received[i] = active;
-            changed = true;
-        }
+        const auto& t = tools_[i];
+        const auto last = latest[i] > 0 && latest[i] <= now ? latest[i] : 0;
+        const bool active = t.installed && !t.partial && !t.failed &&
+            last > since_[i] && last >= now-recent_ms;
+        const auto scope = last ? scopes[i] : ProjectScope::unknown;
+        if (received[i]!=active || scope_[i]!=scope ||
+            (last_[i]!=last && (page==Page::paths || page==Page::edit))) changed = true;
+        received[i] = active;
+        last_[i] = last;
+        scope_[i] = scope;
     }
     return changed;
 }
 
+const char* Flow::empty_hint(const Snapshot* snapshot, std::int64_t now) const {
+    std::int64_t latest = 0;
+    ProjectScope scope = ProjectScope::unknown;
+    // The map sees every provider. Only the two managed profiles have a
+    // test/installation boundary. Observer receipts never prove those installs.
+    if (snapshot) for (std::size_t i=0; i<provider_count; ++i) {
+        const auto stamp = snapshot->hook_activity_ms[i];
+        if (stamp<=(i<since_.size() ? since_[i] : 0) || stamp>now || stamp<now-recent_ms || stamp<latest) continue;
+        const auto result = snapshot->hook_targets[i].scope;
+        scope = latest==stamp && scope!=result ? ProjectScope::unknown : result;
+        latest = stamp;
+    }
+    if (latest) {
+        if (scope==ProjectScope::home) return "Home is excluded. Start a task in a project folder.";
+        if (scope==ProjectScope::workspace) return "Temporary chat detected. Open a local project.";
+        if (scope==ProjectScope::filesystem) return "Connected. Open a project below the drive root.";
+        return "Hook received. Start a task in a local project folder.";
+    }
+    if (tools_[0].installed) return "Start Codex in a project and review /hooks.";
+    if (tools_[1].installed) return "Start a fresh Claude Code task in a project.";
+    if (tools_[0].failed || tools_[1].failed) return "Check your tool settings in Connections.";
+    return "Add a project or start a new session in its folder.";
+}
+
+bool Flow::restrict_paths(bool restricted) {
+    if (restricted_==restricted) return false;
+    restricted_ = restricted;
+    if (restricted && (page==Page::paths || page==Page::edit)) {
+        input_.clear();
+        page = Page::tool;
+    }
+    return true;
+}
+
+void Flow::input(std::string text) {
+    if (page!=Page::edit || restricted_) return;
+    if (text.size()>1 && text.front()=='"' && text.back()=='"') text = text.substr(1,text.size()-2);
+    bool absolute = false;
+    if (text.size()<=4096 && valid_utf8(text) && text.find_first_of("\r\n\0",0,3)==text.npos) {
+        try { absolute = path_from_utf8(text).is_absolute(); } catch (const std::exception&) {}
+    }
+    if (!absolute) {
+        feedback_ = "Choose one absolute path.";
+        input_.clear();
+    } else {
+        feedback_.clear();
+        input_ = std::move(text);
+    }
+}
+
 Command Flow::escape() const {
     if (writing()) return Command::none;
-    if (page == Page::consent || page == Page::remove || page == Page::tool || page == Page::help)
+    if (page==Page::paths || page==Page::edit || page == Page::consent || page == Page::remove || page == Page::tool || page == Page::help)
         return Command::back;
     return Command::close;
 }
@@ -132,10 +228,11 @@ void Flow::perform(Command command, Slot slot, std::int64_t now) {
     feedback_.clear();
     switch (command) {
         case Command::scan:
-            // Keep delivery evidence when rechecking within the same visit.
+            // Read-only recheck. Never repeat an installation or move its event floor.
+            after_scan_ = page==Page::verify ? Page::verify : Page::manage;
+            if (page!=Page::verify) selected = {};
             page = Page::busy;
             action = Action::inspect;
-            selected = {};
             break;
         case Command::toggle:
             selected[index] = !selected[index];
@@ -166,9 +263,51 @@ void Flow::perform(Command command, Slot slot, std::int64_t now) {
             action = command == Command::connect ? Action::connect : Action::disconnect;
             page = Page::busy;
             break;
+        case Command::test:
+            selected = {};
+            selected[current] = true;
+            since_[current] = now;
+            received[current] = false;
+            waiting_since_ = now;
+            late_ = false;
+            page = Page::verify;
+            break;
+        case Command::manage: page = Page::manage; break;
+        case Command::paths:
+            if (!restricted_) page = Page::paths;
+            break;
+        case Command::edit:
+            if (restricted_) break;
+            editing_profile_ = slot == second;
+            input_ = path_utf8(editing_profile_ ? tools_[current].settings.parent_path() : tools_[current].executable);
+            page = Page::edit;
+            break;
+        case Command::alternate:
+            input_ = path_utf8(tools_[current].alternative);
+            break;
+        case Command::automatic:
+        case Command::use: {
+            if (restricted_) break;
+            std::filesystem::path chosen;
+            if (command==Command::use) {
+                try { chosen = path_from_utf8(input_); } catch (const std::exception&) {}
+                if (!chosen.is_absolute()) { feedback_ = "Use an absolute path."; break; }
+            }
+            auto& location = locations[current];
+            (editing_profile_ ? location.profile : location.executable) = chosen;
+            input_.clear();
+            received[current] = false;
+            since_[current] = now;
+            after_scan_ = Page::tool;
+            action = Action::inspect;
+            page = Page::busy;
+            break;
+        }
         case Command::help: page = Page::help; break;
         case Command::back:
-            if (page == Page::consent) page = before_consent_;
+            if (page==Page::edit) { input_.clear(); page = Page::paths; }
+            else if (page==Page::paths) page = Page::tool;
+            else if (page == Page::consent) page = before_consent_;
             else if (page == Page::remove || page == Page::help) page = Page::tool;
             else home();
             break;
@@ -209,6 +348,7 @@ Card Flow::card() const {
         case Page::choose:
         case Page::manage: {
             const bool manage = page == Page::manage;
+            if (!restricted_) rows[observers] = button("Hermes + OpenClaw", Command::watch);
             const bool any = selected[0] || selected[1];
             c.section = manage ? "SETTINGS" : "CHOOSE TOOLS";
             c.title = manage ? "Connections" : "Bring your agents to life";
@@ -219,36 +359,114 @@ Card Flow::card() const {
                     : "Select a tool for details or explore a sample island without connecting anything.";
             for (std::size_t i=0; i<tools_.size(); ++i) {
                 const auto& t = tools_[i];
-                const bool toggle = !manage && t.available && !t.failed;
-                const char* state = t.failed ? "Check setup" : t.partial ? "Needs repair" :
+                const bool toggle = !manage && t.available && !t.failed && !t.choose_profile;
+                const char* state = t.failed ? "Check setup" : t.choose_profile ? "Choose profile" : t.partial ? "Needs repair" :
                     received[i] ? "Activity received" : !t.available ? "Unavailable" :
                     t.installed ? "Hooks installed" : "Detected";
                 rows[i] = {names[i], state, toggle ? Command::toggle : Command::details,
                            toggle ? selected[i] : received[i]};
             }
-            rows[primary] = manage ? done : any ? button("Continue", Command::review)
+            rows[primary] = manage ? (registered(0) || registered(1) ? done : back) : any ? button("Continue", Command::review)
                                                     : button("Try a sample island", Command::demo);
-            rows[left] = retry;
-            rows[right] = manage || any ? button("Sample island", Command::demo)
-                                         : button("Skip setup", Command::close);
+            rows[left] = !manage && any ? button("Connections", Command::manage) : retry;
+            rows[right] = manage || any ? button("Sample island", Command::demo) : button("Skip setup", Command::close);
             break;
         }
         case Page::tool:
             c.section = "CONNECTIONS";
             c.title = name;
-            c.body = !feedback_.empty() ? feedback_ : !tool.message.empty() ? tool.message :
+            c.body = !feedback_.empty() ? feedback_ :
+                tool.choose_profile && restricted_ ? "Choose a profile after restoring full map visibility." :
+                tool.choose_profile ? "Multiple profiles found. Choose your settings folder under Paths before connecting." :
+                !tool.message.empty() ? tool.message :
                 tool.failed ? "We couldn't verify this change. Check the settings and try again." :
                 tool.update_available ? "Your hooks are installed. You can update the local relay to the bundled version." :
                 tool.installed ? "Agent World hooks are installed. Start a session in a project to see it on your map."
                                : "You can connect this tool to watch activity in all your projects.";
-            if (tool.installed)
-                rows[first] = {codex ? "Approval help" : "Session help", "Show instructions", Command::help};
-            else rows[first] = {"Tool", tool.available ? "Detected "+tool.version : "Unavailable"};
-            rows[second] = activity;
-            rows[primary] = !tool.available ? retry : registered(current) ? repair : button("Connect", Command::repair);
+            rows[first] = tool.installed ?
+                Cell{codex ? "Approval help" : "Session help", "Instructions", Command::help} :
+                Cell{"Tool", tool.available ? "Detected "+tool.version : "Unavailable"};
+            rows[second] = {"Paths", restricted_ ? "Privacy on" :
+                received[current] ? project_hint(scope_[current]) : "Connection details",
+                restricted_ ? Command::none : Command::paths};
+            rows[primary] = tool.choose_profile && !restricted_ ? button("Choose profile", Command::paths) :
+                !tool.available || tool.choose_profile ? retry : registered(current) ? repair : button("Connect", Command::repair);
             rows[left] = back;
-            if (registered(current)) rows[right] = button("Disconnect", Command::confirm_remove);
+            if (registered(current) && !tool.choose_profile) rows[right] = button("Disconnect", Command::confirm_remove);
             break;
+        case Page::paths: {
+            c.section = "CONNECTION DETAILS";
+            c.title = name;
+            if (last_[current]) {
+                const auto seconds = static_cast<std::time_t>(last_[current]/1000);
+                std::tm local{};
+#ifdef _WIN32
+                const bool valid = localtime_s(&local,&seconds)==0;
+#else
+                const bool valid = localtime_r(&seconds,&local)!=nullptr;
+#endif
+                char stamp[32]{};
+                if (valid && std::strftime(stamp,sizeof stamp,"%Y-%m-%d %H:%M:%S",&local))
+                    c.body = "Last hook  " + std::string(stamp) + "  /  " + project_hint(scope_[current]);
+            } else c.body = "No hook received yet.";
+            c.body += "\nRelay  " + path_utf8(tool.relay);
+            rows[first] = {"Executable",tool.executable.empty() ? "Choose" : path_utf8(tool.executable.filename()),Command::edit};
+            rows[second] = {"Profile",tool.settings.empty() ? "Choose" : path_utf8(tool.settings.filename()),Command::edit};
+            rows[primary] = tool.installed ? button("Test connection",Command::test) : retry;
+            rows[left] = back;
+            if (tool.available && !tool.choose_profile) rows[right] = registered(current) ? repair : button("Connect",Command::repair);
+            break;
+        }
+        case Page::edit:
+            c.section = name;
+            c.title = editing_profile_ ? "Settings folder" : "Trusted executable";
+            c.body = !feedback_.empty() ? feedback_ : input_.empty() ? "Drop a file or folder here, or paste its full path." : input_;
+            rows[first] = {"Paste path","Or drag and drop",Command::paste};
+            rows[second] = editing_profile_ && !tool.alternative.empty() ?
+                Cell{"Other profile","Show path",Command::alternate} :
+                Cell{editing_profile_ ? (codex ? "hooks.json" : "settings.json") : "Runs a CLI check",
+                     editing_profile_ ? "Saved on connect" : "This app session only"};
+            rows[primary] = button("Use & check",Command::use);
+            rows[left] = back;
+            rows[right] = button("Auto detect",Command::automatic);
+            break;
+        case Page::verify: {
+            c.section = "CHECK CONNECTION";
+            c.progress = 2;
+            bool ready = false, waiting = false, issue = false, filtered = false, hidden = false;
+            int row = 0;
+            for (std::size_t i=0; i<selected.size(); ++i) {
+                if (!selected[i]) continue;
+                const bool ok = tools_[i].installed && !tools_[i].failed && !tools_[i].partial;
+                issue |= !ok;
+                waiting |= ok && !received[i];
+                ready |= received[i] && scope_[i]==ProjectScope::eligible;
+                filtered |= received[i] && scope_[i]!=ProjectScope::eligible;
+                hidden |= received[i] && scope_[i]==ProjectScope::hidden;
+                rows[row++] = {names[i], !ok ? "Check setup" : received[i] ? project_hint(scope_[i]) : "Waiting for a hook",
+                               Command::none,received[i]};
+            }
+            if (row==1) {
+                const auto i = selected[0] ? 0u : 1u;
+                if (received[i]) rows[first].hint = "Hook received";
+                rows[second] = {"Project",ready || filtered ? project_hint(scope_[i]) : "Open a project folder",
+                                Command::none,ready};
+                if (received[i] && scope_[i]==ProjectScope::unknown) rows[second].hint = "Folder unknown";
+            }
+            c.title = issue ? "Check your settings" : ready ? "Your island is ready" :
+                      filtered ? "Hook received" : "Waiting for activity";
+            c.body = issue ? "Review the connection in Settings. You can enter the world now." :
+                ready && !waiting ? "Activity received from a project. Enter the world to see it on the map." :
+                late_ && waiting ? "Still waiting? Restart the session in a project, check /hooks and review the paths in Connections." :
+                selected[0] && !received[0] ? "Hooks installed. Start a new Codex session in a project folder. Review Agent World in /hooks, then send a prompt." :
+                waiting ? "Hooks installed. Start a new Claude Code session in a project folder, then send a prompt." :
+                hidden ? "Check island visibility in Settings, or start a task in a visible project." :
+                "Start a task inside a local project folder to create an island.";
+            rows[primary] = button(ready ? "Enter world" : "Enter world anyway",Command::close);
+            rows[left] = retry;
+            rows[right] = button("Connections",Command::manage);
+            break;
+        }
         case Page::consent:
             c.section = "REVIEW CHANGES";
             c.progress = 2;
@@ -264,7 +482,7 @@ Card Flow::card() const {
                 rows[primary] = button("Connecting...", Command::none);
                 break;
             }
-            rows[primary] = button("Connect & enter", Command::connect);
+            rows[primary] = button("Install hooks", Command::connect);
             rows[left] = back;
             rows[right] = button("Finish later", Command::close);
             break;
@@ -283,8 +501,8 @@ Card Flow::card() const {
             rows[first] = {commands[current], codex ? "In Codex" : "In your terminal", Command::copy};
             rows[second] = activity;
             rows[primary] = back;
-            rows[left] = retry;
-            if (tool.available) rows[right] = repair;
+            rows[left] = button("Test connection",Command::test);
+            if (tool.available && !tool.choose_profile) rows[right] = repair;
             break;
     }
     return c;

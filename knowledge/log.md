@@ -1,10 +1,18 @@
 # Agent World documentation changes
 
+## 2026-12-30
+
+- Connected [Hermes and OpenClaw](./architecture/observer-integrations.md) to desktop setup and the shared project diagnostics.
+
+- Documented [first-island verification and path selection](./operations/setup.md#check-a-missing-connection), [receipt attribution](./architecture/relay.md) and [desktop setup checks](./operations/testing.md).
+
 ## 2026-12-29
 
 - Added the tested unsigned Windows installer to the [signed checksum list](./operations/releasing.md#verify-the-downloads) and documented [owner approval for releases](./operations/releasing.md#github-settings).
 
 - Documented how to [stage another private preview](./operations/releasing.md#release-a-private-preview) and [update one Homebrew cask for macOS and Linux](./operations/releasing.md#update-homebrew).
+
+- Added the [Hermes Agent and OpenClaw integration guide](./architecture/observer-integrations.md) covering local hooks, Gateway pairing, character chat, approval reviews and agent management.
 
 - Linked the interactive island tour from the [guide index](./index.md) and clarified how [hook writers retry](./architecture/relay.md#ordering-and-projects) after a scheduling delay.
 

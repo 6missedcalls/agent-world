@@ -2,7 +2,7 @@
 
 # Agent World
 
-**A desktop game for Codex and Claude Code. Each project becomes an island. Your coding agents become the crew.**
+**A desktop game for Codex, Claude Code, Hermes Agent and OpenClaw. Each project becomes an island. Your coding agents become the crew.**
 
 **Install with [Homebrew](https://brew.sh/) on macOS or Linux**
 
@@ -44,20 +44,24 @@ To install manually, choose your platform under **Assets** on [GitHub Releases](
 | --- | --- | --- |
 | **macOS 13+** · Apple silicon and Intel | `AgentWorld.dmg` | Open the disk image and drag **Agent World** into Applications. |
 | **Ubuntu 24.04** · x64 | `AgentWorld-amd64.deb` | From the download folder, run `sudo apt install ./AgentWorld-amd64.deb`. |
-| **Arch Linux** · x64 | `agent-world-0.0.2-linux-x64.zip` | [Extract the ZIP and launch the game](QUICKSTART.md#linux-runtime-packages). |
+| **Arch Linux** · x64 | `agent-world-0.0.3-linux-x64.zip` | [Extract the ZIP and launch the game](QUICKSTART.md#linux-runtime-packages). |
 | **Windows** · x64 | `AgentWorld-Setup.exe` | [Verify the unsigned installer](QUICKSTART.md#windows-installer) or [build from source](knowledge/operations/desktop.md#windows). |
 
 All three installers include the artwork and local hook relay. See the [install guide](QUICKSTART.md) for Homebrew, verified ZIP installs and updates. [Verify a download](knowledge/operations/releasing.md#verify-the-downloads) before opening it.
 
 ## Your first island
 
-Choose **Sample island** to explore without signing in. For real work, install and sign in to Codex or Claude Code, then choose how you want to play.
+Choose **Sample island** to explore without signing in. Connect Codex or Claude Code in the setup wizard, or [add Hermes Agent or OpenClaw](#watch-hermes-agent-or-connect-openclaw).
 
-### Watch a project
+### Watch a project with Codex or Claude Code
 
 1. Open **Settings → Connections**, select a tool and review the [hook changes](knowledge/operations/setup.md#connect-your-tools).
 2. For Codex, open a new session, enter `/hooks` and approve only the Agent World entries you recognize. For Claude Code, start a fresh session.
-3. Start a task in your project. Its island appears when the first event arrives. Look for **Activity received** in Connections.
+3. Start a task in a local project folder. The connection check shows when a hook arrives and when an island is ready. A task in your home folder can confirm delivery without creating an island.
+
+### Watch Hermes Agent or connect OpenClaw
+
+Choose **Hermes + OpenClaw** during setup, or press **G** on the map and choose **Watch**. Follow the setup instructions for your tool and start a task. Watch shows the latest delivery status for each provider for 15 minutes. OpenClaw players can also pair a Gateway, click a character to chat and choose whether to review tool requests or manage agents. See the [setup and permission guide](knowledge/architecture/observer-integrations.md).
 
 ### Send your crew a mission
 
@@ -90,7 +94,7 @@ Hooks store activity metadata locally, including project paths, session IDs and 
 
 ### Do I need an account to try the game?
 
-The [browser tour](https://playagentworld.com/#gameplay) and the **Sample island** work without signing in. For real work, install and sign in to the Codex or Claude Code CLI you want to use.
+The [browser tour](https://playagentworld.com/#gameplay) and the **Sample island** work without signing in. For real work, connect the tool you already use. Watching Hermes or OpenClaw activity requires no Gateway login in Agent World.
 
 ## Build from source
 

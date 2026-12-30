@@ -3,11 +3,12 @@ type: Playbook
 title: Set up the desktop and hooks
 description: Choose a desktop build, try an isolated world and register external activity when needed.
 tags: [installation, macos, linux, windows, hooks]
-generated: { by: "process:codex", at: "2026-12-29T05:53:00Z" }
+generated: { by: "process:codex", at: "2026-12-30T17:08:30Z" }
 sources:
   - { id: welcome, resource: "repo:src/setup/wizard.cpp" }
   - { id: flow, resource: "repo:src/setup/wizard_flow.cpp" }
   - { id: service, resource: "repo:src/setup/service.cpp" }
+  - { id: discovery, resource: "repo:src/provider_path.hpp" }
   - { id: runtime, resource: "repo:src/setup/runtime.cpp" }
   - { id: profiles, resource: "repo:src/setup/profiles.cpp" }
   - { id: assets, resource: "repo:script/desktop_assets.py" }
@@ -88,13 +89,37 @@ To exercise the game with your own project, [create and place a character](../gu
 
 Setup opens automatically on the first visit to the default world. Closing it or entering **Sample island** saves a `setup-seen-v1` marker in the [state directory](../architecture/storage.md). Reinstalling, updating or switching to Homebrew keeps that marker. Open **Settings → Connections** to run setup again without resetting your world.[^welcome]
 
-Open the desktop app in its default world. Choose Codex, Claude Code or both, then review the account-wide changes and choose **Connect & enter**. Until you accept, discovery checks the CLI versions, Codex hook support and existing registrations without editing either profile. You can close setup, try **Sample island** without saving any sample agents or return through **Settings → Connections**. A custom `--state-dir` skips first-run setup and cannot change the account’s connections.[^flow][^service]
+Open the desktop app in its default world. Choose Codex, Claude Code or both, then review the account-wide changes and choose **Install hooks**. Until you accept, discovery checks the CLI versions, Codex hook support and existing registrations without editing either profile. You can close setup, try **Sample island** without saving any sample agents or return through **Settings → Connections**. A custom `--state-dir` skips first-run setup and cannot change the account’s connections.[^flow][^service]
 
-The app looks for stable Codex 0.169.0 or newer with hooks enabled and stable Claude Code 2.1.326 or newer with hooks allowed. Use the profile paths in the table below. You supply the CLIs and sign in separately. A packaged app needs no compiler or Python for setup. On macOS the relay is inside `Agent World.app/Contents/Helpers/agent-world`. On Linux and Windows it sits beside the window executable. Keep the full desktop package together.[^service][^runtime]
+The app looks for stable Codex 0.169.0 or newer with hooks enabled and stable Claude Code 2.1.326 or newer with hooks allowed. You supply the CLIs and sign in separately. A packaged app needs no compiler or Python for setup. On macOS the relay is inside `Agent World.app/Contents/Helpers/agent-world`. On Linux and Windows it sits beside the window executable. Keep the full desktop package together.[^service][^runtime]
 
 The wizard checks all supported events for both providers in disposable storage, including the replies required by Codex. It uses an owner-private copy of the relay in the [state directory](../architecture/storage.md) so hooks can queue events while the app is closed. Hooks record activity metadata including project paths, session IDs, models and times. They discard prompt and file contents. Disconnect removes matching handlers for the chosen tool and retains the runtime, history and other settings. Changes are checked against the original file and saved separately for each provider. If a profile changed during setup, check each result before retrying.[^runtime][^profiles]
 
-**Hooks installed** means the profile has matching registrations and the local helper is present. **Activity received** requires an actual event within the last 15 minutes. Connecting or repairing requires fresh delivery during that visit. Opening a provider alone may produce no event. Start a task in a project. For Codex, review the Agent World entries in `/hooks` in a fresh session and trust only commands you recognize. Restart Claude Code to reload its settings. Choose a tool in **Connections** for instructions, repair or removal. An older relay can still receive activity. Choosing **Update** replaces that shared helper after verification.[^flow][^service]
+After connecting, start a **new session in a project folder** and send a prompt. In Codex, review Agent World in `/hooks` first and trust only commands you recognize. Open a fresh Claude Code session to pick up the changes. The check updates automatically for each tool. **Check again** rereads settings without reinstalling. After 30 seconds the wizard suggests troubleshooting steps. **Enter world anyway** and Esc work throughout the wait.[^flow]
+
+| What you see | What it tells you |
+| --- | --- |
+| Hooks installed | All expected registrations and the local helper are present. The disposable relay check alone cannot confirm a provider loaded them. |
+| Waiting for a hook | The selected tool has yet to send fresh activity. Review approval and check that your terminal uses the same profile as the app. |
+| Hook received | A real event reached the world. Home folders, filesystem roots and temporary Codex workspaces stay off the map. Open a local project and start a task there. |
+| Your island is ready | At least one selected tool sent activity from a project eligible for display. Each tool has its own result. |
+
+For Hermes Agent and OpenClaw, choose **Hermes + OpenClaw** to open [Watch](../architecture/observer-integrations.md). You can use these tools without installing either Codex or Claude Code. Copy and review the local provider setup, then start a task. Each observer reports its own activity. Gateway pairing is optional.
+
+### Check a missing connection
+
+In **Settings → Connections**, select a tool. **Activity received** covers the last 15 minutes. **Paths** shows the last hook time, the project result and the relay destination. Select **Executable** or **Profile** to see the path. Path details are hidden while islands are hidden, Solo is active or visibility settings are locked. **Test connection** waits for a new event without editing the profile or sending a prompt. **Repair** restores matching handlers and **Update** replaces an older shared relay after verification.[^flow][^service]
+
+Delivery is tracked per provider. A different active session of the same provider can satisfy a test. If you have several profiles, pause work in the other sessions while you check one. Earlier versions recorded only the event time. A missing or ambiguous folder stays unknown until new activity arrives.[^flow][^service]
+
+| Platform | Default Codex file | Default Claude Code file |
+| --- | --- | --- |
+| macOS and Linux | `~/.codex/hooks.json` | `~/.claude/settings.json` |
+| Windows | `%USERPROFILE%\.codex\hooks.json` | `%USERPROFILE%\.claude\settings.json` |
+
+The desktop app uses `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when set, then a previously selected folder, then `.codex` and `.claude` under your account home. A desktop shortcut can inherit different variables than a terminal. If asked to choose, open **Profile** and confirm the folder your CLI uses. **Other profile** previews the alternative. You can also drop the settings folder or its `hooks.json` or `settings.json` file, or paste its absolute path. **Use & check** runs discovery. Connecting saves an explicit folder choice in the private state directory. Each change affects only the selected profile. Disconnect old profiles separately if you switch.[^service][^profiles]
+
+Executable discovery checks absolute `PATH` entries, common installation folders and user tool managers. These include Homebrew on Mac, npm, Bun, Volta, pnpm, NVM and mise on Unix, and Roaming npm, WinGet links, Scoop, Volta and Node installations on Windows. It does not source shell startup files or scan project directories. If discovery fails, drop a trusted `codex` or `claude` executable (`.exe` on Windows) or paste its full path. **Use & check** runs the selected CLI to check support. This executable choice lasts for setup in the current app session only. **Auto detect** clears the current override. These choices do not change your shell or character launch settings.[^discovery][^service]
 
 ## Add external activity on macOS
 
@@ -140,5 +165,6 @@ Check a new session with `agent-world watch` using that directory. If an event i
 [^welcome]: First-launch behavior and dismissal in `src/setup/wizard.cpp`.
 [^flow]: Setup steps and receipt freshness in `src/setup/wizard_flow.cpp`.
 [^service]: Provider discovery and registration in `src/setup/service.cpp`.
+[^discovery]: Executable search order and managed Node directories in `src/provider_path.hpp`.
 [^runtime]: Bundle paths and disposable delivery checks in `src/setup/runtime.cpp`.
 [^profiles]: Independent profile updates in `src/setup/profiles.cpp`.

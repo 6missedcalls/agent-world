@@ -18,7 +18,6 @@
 
 namespace agent_world {
 namespace {
-namespace fs = std::filesystem;
 
 constexpr Color soil{130, 83, 73, 255};
 constexpr Color sod{124, 184, 115, 255};
@@ -28,34 +27,6 @@ constexpr Color ink{20, 29, 44, 255};
 constexpr float half_tile = 5.0f;
 constexpr double entrance_duration = 1.15;
 
-
-fs::path canonical_or_normal(const fs::path& path) {
-    std::error_code error;
-    const auto canonical = fs::weakly_canonical(path, error);
-    return error ? path.lexically_normal() : canonical;
-}
-
-bool is_date_directory(const std::string& name) {
-    if (name.size() != 10 || name[4] != '-' || name[7] != '-') return false;
-    return std::all_of(name.begin(), name.begin() + 4, [](char ch) { return ch >= '0' && ch <= '9'; }) &&
-           name[5] >= '0' && name[5] <= '9' && name[6] >= '0' && name[6] <= '9' &&
-           name[8] >= '0' && name[8] <= '9' && name[9] >= '0' && name[9] <= '9';
-}
-
-bool is_generated_workspace(const fs::path& project, const fs::path& codex_documents) {
-    if (codex_documents.empty()) return false;
-    const auto relative = project.lexically_relative(codex_documents);
-    auto part = relative.begin();
-    if (part == relative.end() || !is_date_directory(path_utf8(*part))) return false;
-    const auto day = *part++;
-    if (part == relative.end() || has_git_marker(project)) return false;
-
-    // Projectless chats receive a dated working folder with work/ and outputs/.
-    const auto workspace = codex_documents / day / *part;
-    std::error_code error;
-    return fs::is_directory(workspace / "work", error) &&
-           fs::is_directory(workspace / "outputs", error);
-}
 
 Color shade(Color color, float amount) {
     return {static_cast<unsigned char>(color.r * amount),
@@ -300,8 +271,25 @@ const SceneStyle& scene_style(IslandStyle style) {
     return style==IslandStyle::neon ? neon_style() : outdoor;
 }
 
-Color provider_color(Provider provider) { return provider == Provider::codex ? mint : apricot; }
-const char* provider_label(Provider provider) { return provider == Provider::codex ? "Codex" : "Claude Code"; }
+Color provider_color(Provider provider) {
+    switch (provider) {
+        case Provider::codex: return mint;
+        case Provider::claude: return apricot;
+        case Provider::hermes: return {207, 182, 255, 255};
+        case Provider::openclaw: return {255, 133, 148, 255};
+    }
+    return WHITE;
+}
+
+const char* provider_label(Provider provider) {
+    switch (provider) {
+        case Provider::codex: return "Codex";
+        case Provider::claude: return "Claude Code";
+        case Provider::hermes: return "Hermes";
+        case Provider::openclaw: return "OpenClaw";
+    }
+    return "Unknown";
+}
 
 void ProjectLabels::rebuild(const std::vector<Project>& projects) {
     // Count before hiding or soloing so switching views preserves the alias.
@@ -332,16 +320,8 @@ std::vector<Island> make_islands(const Snapshot& snapshot, const IslandVisibilit
     hidden.clear();
     std::vector<Island> islands;
     islands.reserve(snapshot.projects.size());
-    static const auto home_root = [] {
-        const auto home = home_directory();
-        return home.empty() ? fs::path{} : canonical_or_normal(home);
-    }();
-    static const auto codex_documents = home_root.empty()
-        ? fs::path{} : canonical_or_normal(home_root / "Documents" / "Codex");
     for (const auto& project : snapshot.projects) {
-        const auto root = path_from_utf8(project.root);
-        if (root.empty() || root == root.root_path() || root == home_root ||
-            is_generated_workspace(root, codex_documents)) continue;
+        if (project_scope(project.root) != ProjectScope::eligible) continue;
         // Filter before assigning positions or attaching live and returning agents.
         if (!visibility.visible(project.root)) {
             if (!visibility.solo() && !visibility.locked()) hidden.push_back(&project);

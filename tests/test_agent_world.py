@@ -448,6 +448,68 @@ class IntegrationTest(unittest.TestCase):
         self.assertTrue(config.is_symlink())
         self.assertEqual(target.read_text(), "{}")
 
+    def test_observers_are_distinct_and_silent(self):
+        self.cli("init")
+        for tool in ("codex", "claude"):
+            self.emit(tool, "UserPromptSubmit", self.root)
+        for tool in ("hermes", "openclaw"):
+            self.emit(tool, "turn_start", self.root, model="fixture")
+            self.emit(tool, "subagent_start", self.root, agent_id="worker")
+            self.emit(tool, "subagent_stop", self.root)  # missing ID
+            self.emit(tool, "Stop", self.root)  # wrong protocol
+        rows = self.snapshot()["agents"]
+        self.assertEqual([r["provider"] for r in rows],
+                         ["codex", "claude", "hermes", "hermes", "openclaw", "openclaw"])
+        self.assertTrue(all(r["status"] == "working" for r in rows))
+        self.emit("hermes", "session_end", self.root)
+        self.emit("openclaw", "subagent_stop", self.root, agent_id="worker")
+        self.emit("openclaw", "turn_interrupted", self.root)
+        rows = self.snapshot()["agents"]
+        self.assertEqual([r["status"] for r in rows],
+                         ["working", "working", "ended", "ended", "idle", "ended"])
+        with closing(sqlite3.connect(self.state / "world.sqlite3")) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM hook_receipts WHERE observed_ms>0").fetchone()[0], 4)
+
+    def test_hermes_shell_hook(self):
+        self.cli("init")
+        adapter = PROJECT / "integrations" / "hermes" / "observe.py"
+
+        def hermes(name, profile="private-profile", session="private:session", **extra):
+            raw = {"session_id": session, "profile": profile, "cwd": str(self.tools),
+                   "hook_event_name": name, "extra": {"user_message": "private-input", **extra}}
+            result = subprocess.run([sys.executable, "-I", adapter, BINARY, self.state, self.root],
+                                    input=json.dumps(raw), capture_output=True, text=True, check=True, timeout=4)
+            self.assertEqual((result.stdout, result.stderr), ("", ""))
+
+        hermes("pre_llm_call", model="vendor/local-model")
+        hermes("pre_llm_call", platform="subagent")
+        hermes("subagent_start", child_subagent_id="launch-only", child_session_id="private:worker",
+               child_goal="private-goal")
+        hermes("subagent_start", parent_subagent_id="other", child_session_id="nested")
+        hermes("subagent_start", child_subagent_id="unmatchable")
+        main, worker = self.snapshot()["agents"]
+        self.assertEqual((main["model"], main["cwd"], main["status"]), ("local-model", str(self.root), "working"))
+        self.assertEqual((worker["session_id"], worker["status"]), (main["session_id"], "working"))
+        hermes("subagent_stop", child_session_id="private:worker", child_summary="private-result")
+        hermes("on_session_end", completed=True)
+        main, worker = self.snapshot()["agents"]
+        self.assertEqual((main["status"], worker["status"]), ("idle", "ended"))
+        hermes("pre_llm_call")
+        hermes("on_session_end", interrupted=True, completed=False)
+        self.assertEqual(self.snapshot()["agents"][0]["last_event"], "turn_interrupted")
+        hermes("on_session_end", failed=True)
+        self.assertEqual(self.snapshot()["agents"][0]["last_event"], "turn_failed")
+        hermes("on_session_reset", session="replacement", old_session_id="private:session",
+               new_session_id="replacement")
+        self.assertEqual([r["status"] for r in self.snapshot()["agents"]], ["ended", "ended"])
+        hermes("pre_llm_call", profile="second")
+        self.assertEqual(sorted(r["status"] for r in self.snapshot()["agents"]), ["ended", "ended", "working"])
+        hermes("on_session_finalize", profile="second")
+        self.assertTrue(all(r["status"] == "ended" for r in self.snapshot()["agents"]))
+        with closing(sqlite3.connect(self.state / "world.sqlite3")) as db:
+            self.assertNotIn("private:", "".join(db.iterdump()))
+            self.assertNotIn("private-", "".join(db.iterdump()))
+
     def test_lifecycle_project_discovery_and_offline_replay(self):
         self.cli("init")
         repo = self.root / "repo"

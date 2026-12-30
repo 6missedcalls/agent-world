@@ -5,6 +5,7 @@
 #include "world.hpp"
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <aclapi.h>
 #include <sddl.h>
 #include <chrono>
@@ -12,6 +13,15 @@
 
 namespace agent_world {
 namespace fs = std::filesystem;
+
+fs::path windows_account_folder(bool local) {
+    PWSTR value = nullptr;
+    const auto result = SHGetKnownFolderPath(local ? FOLDERID_LocalAppData : FOLDERID_Profile,
+                                             KF_FLAG_DONT_VERIFY, nullptr, &value);
+    std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> memory(value, CoTaskMemFree);
+    if (FAILED(result) || !value || !fs::path(value).is_absolute()) return {};
+    return value;
+}
 
 fs::path desktop::title_font() {
     // Preserve Unicode when the staged game lives outside the ANSI code page.

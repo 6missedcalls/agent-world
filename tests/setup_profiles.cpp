@@ -206,6 +206,16 @@ void concurrent_change(const fs::path& root) {
 int main() {
     try {
         Sandbox scratch;
+        for (const auto observer : {Provider::hermes, Provider::openclaw}) {
+            const auto file = scratch.root / "observer.json";
+            bool rejected = false;
+            try {
+                profile(file, observer, "relay", ProfileAction::connect);
+            } catch (const std::runtime_error&) {
+                rejected = true;
+            }
+            check(rejected && !fs::exists(file), "An observer registered Claude hooks");
+        }
         round_trip(scratch.root, Provider::codex);
         round_trip(scratch.root, Provider::claude);
         preserve(scratch.root);

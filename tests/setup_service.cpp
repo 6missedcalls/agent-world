@@ -1,9 +1,11 @@
 #include "setup/service.hpp"
+#include "setup/observer_commands.hpp"
 #include "setup/profiles.hpp"
 #include "setup/runtime.hpp"
 #include "setup/sample.hpp"
 #include "arguments.hpp"
 #include "path_utf8.hpp"
+#include "provider_path.hpp"
 
 #include <fstream>
 #include <iostream>
@@ -50,6 +52,10 @@ int run(const std::vector<std::string>& args) {
     // shell shims, live accounts or real provider settings are involved.
     if (tool == "codex" || tool == "claude") {
         if (action == "--version") {
+            if (tool=="codex" && !option("AW_PROFILE_MATCH","").empty() &&
+                option("CODEX_HOME","")!=option("AW_PROFILE_MATCH","")) return 1;
+            if (tool=="claude" && !option("AW_CLAUDE_PROFILE","").empty() &&
+                option("CLAUDE_CONFIG_DIR","")!=option("AW_CLAUDE_PROFILE","")) return 1;
             const auto version = tool == "codex" ? option("AW_CODEX", "codex-cli 0.169.0") :
                                                    option("AW_CLAUDE", "2.1.326 (Claude Code)");
             if (version == "missing") return 1;
@@ -74,7 +80,46 @@ int run(const std::vector<std::string>& args) {
         return 0;
     }
     if (action == "sample") { sample(); return 0; }
+    if (action == "home") {
+        check(aw::home_directory().is_absolute() && aw::default_state_path().is_absolute());
+        return 0;
+    }
+    if (action == "discover") {
+        const aw::provider::ProviderPath found("aw-location-fixture");
+        check(found.executable == aw::path_from_utf8(args.at(2)));
+        return 0;
+    }
+#ifdef _WIN32
+    if (action == "npm") {
+        const aw::provider::ProviderPath found(args.at(2).c_str());
+        check(found.executable == aw::path_from_utf8(args.at(3)));
+        check(found.script == aw::path_from_utf8(args.at(4)));
+        return 0;
+    }
+#endif
     const auto state = aw::default_state_path();
+    if (action == "hermes-command") {
+        std::cout << setup::hermes_command(aw::path_from_utf8(args.at(2)), setup::bundled_relay(),
+                                          state, aw::path_from_utf8(args.at(3)));
+        return 0;
+    }
+    if (action == "targets") {
+        aw::World world(state);
+        world.drain();
+        const auto snapshot = world.viewer_snapshot();
+        for (const auto& target : snapshot.hook_targets) {
+            using Scope = aw::ProjectScope;
+            switch (target.scope) {
+                case Scope::unknown: std::cout << "unknown "; break;
+                case Scope::home: std::cout << "home "; break;
+                case Scope::filesystem: std::cout << "root "; break;
+                case Scope::workspace: std::cout << "workspace "; break;
+                case Scope::eligible: std::cout << "eligible "; break;
+                default: throw std::runtime_error("Unexpected project scope.");
+            }
+        }
+        return 0;
+    }
     if (action == "conflict") {
         // A second editor changes a settings file while the candidate runs.
         const auto file = state / "concurrent.json";
@@ -102,10 +147,14 @@ int run(const std::vector<std::string>& args) {
         return 0;
     }
     const auto which = args.at(2);
+    setup::Locations locations{};
+    auto& location = locations[which=="claude" ? 1 : 0];
+    if (args.size()>3) location.executable=aw::path_from_utf8(args.at(3));
+    if (args.size()>4) location.profile=aw::path_from_utf8(args.at(4));
     const auto report = setup::configure(action == "custom" ? state / "other" : state,
         action == "inspect" ? setup::Action::inspect :
         action == "disconnect" ? setup::Action::disconnect : setup::Action::connect,
-        {which != "claude", which != "codex"});
+        {which != "claude", which != "codex"}, locations);
     for (const auto& t : report)
         std::cout << aw::name(t.provider) << ' ' << t.available << t.installed << t.partial << t.failed
                   << (t.update_available ? " update " : " current ") << t.version << ' ' << t.message << '\n';

@@ -1,8 +1,10 @@
 #include "world.hpp"
+#include "project_key.hpp"
 #include "path_utf8.hpp"
 
 #include <sqlite3.h>
 #ifndef _WIN32
+#include <pwd.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -20,6 +22,7 @@
 namespace agent_world {
 namespace fs = std::filesystem;
 #ifdef _WIN32
+fs::path windows_account_folder(bool local);
 fs::path windows_database(const fs::path& state, bool create);
 void* windows_acquire_hook(const fs::path& file, std::chrono::steady_clock::time_point deadline);
 void windows_release_hook(void* gate) noexcept;
@@ -137,12 +140,50 @@ fs::path database_path(const fs::path& directory, World::Open mode) {
 #endif
 }
 
+fs::path canonical_or_normal(const fs::path& path) {
+    std::error_code error;
+    const auto canonical = fs::weakly_canonical(path, error);
+    return error ? path.lexically_normal() : canonical;
+}
+
+bool is_date_directory(const std::string& name) {
+    if (name.size() != 10 || name[4] != '-' || name[7] != '-') return false;
+    return std::all_of(name.begin(), name.begin() + 4, [](char ch) { return ch >= '0' && ch <= '9'; }) &&
+           name[5] >= '0' && name[5] <= '9' && name[6] >= '0' && name[6] <= '9' &&
+           name[8] >= '0' && name[8] <= '9' && name[9] >= '0' && name[9] <= '9';
+}
+
+bool is_generated_workspace(const fs::path& project, const fs::path& codex_documents) {
+    if (codex_documents.empty()) return false;
+    const auto relative = project.lexically_relative(codex_documents);
+    auto part = relative.begin();
+    if (part == relative.end() || !is_date_directory(path_utf8(*part))) return false;
+    const auto day = *part++;
+    if (part == relative.end() || has_git_marker(project)) return false;
+
+    // Projectless chats receive a dated working folder with work/ and outputs/.
+    const auto workspace = codex_documents / day / *part;
+    std::error_code error;
+    return fs::is_directory(workspace / "work", error) &&
+           fs::is_directory(workspace / "outputs", error);
+}
+
+const fs::path& canonical_home() {
+    static const auto home = [] {
+        const auto path = home_directory();
+        return path.empty() ? fs::path{} : canonical_or_normal(path);
+    }();
+    return home;
+}
+
 fs::path project_root(const std::string& cwd) {
     std::error_code error;
     auto directory = fs::weakly_canonical(path_from_utf8(cwd), error);
     if (error) directory = path_from_utf8(cwd).lexically_normal();
 
     for (auto parent = directory;; parent = parent.parent_path()) {
+        // A home dotfiles repository must not absorb every unrelated folder.
+        if (parent == canonical_home() || parent == parent.root_path()) break;
         if (has_git_marker(parent)) return parent;
         if (parent == parent.parent_path()) break;
     }
@@ -432,6 +473,16 @@ void apply(sqlite3* db, const PendingEvent& pending) {
 
 }  // namespace
 
+ProjectScope project_scope(const std::string& project) {
+    const auto root = path_from_utf8(project);
+    if (!root.is_absolute()) return ProjectScope::unknown;
+    if (root == root.root_path()) return ProjectScope::filesystem;
+    const auto& home = canonical_home();
+    if (root == home) return ProjectScope::home;
+    static const auto documents = home.empty() ? fs::path{} : canonical_or_normal(home / "Documents" / "Codex");
+    return is_generated_workspace(root, documents) ? ProjectScope::workspace : ProjectScope::eligible;
+}
+
 bool has_git_marker(const fs::path& directory) {
     std::error_code error;
     const auto marker = fs::symlink_status(directory / ".git", error);
@@ -442,6 +493,8 @@ const char* name(Provider provider) {
     switch (provider) {
         case Provider::codex: return "codex";
         case Provider::claude: return "claude";
+        case Provider::hermes: return "hermes";
+        case Provider::openclaw: return "openclaw";
     }
     throw std::runtime_error("Unknown provider");
 }
@@ -481,14 +534,29 @@ fs::path home_directory() {
 #else
     const auto home = std::getenv("HOME");
 #endif
-    return home && fs::path(home).is_absolute() ? fs::path(home) : fs::path{};
+    if (home && fs::path(home).is_absolute()) return fs::path(home);
+#ifdef _WIN32
+    return windows_account_folder(false);
+#else
+    // Desktop launches may omit HOME. Use the account database on both
+    // macOS and Linux, never a shell or the process working directory.
+    struct passwd entry{}, *result = nullptr;
+    for (std::vector<char> buffer(4096); buffer.size() <= 65536; buffer.resize(buffer.size()*2)) {
+        const int error = getpwuid_r(getuid(), &entry, buffer.data(), buffer.size(), &result);
+        if (error == ERANGE) continue;
+        if (!error && result && entry.pw_dir && entry.pw_dir[0] == '/') return entry.pw_dir;
+        break;
+    }
+    return {};
+#endif
 }
 
 fs::path default_state_path() {
 #ifdef _WIN32
     const auto local = _wgetenv(L"LOCALAPPDATA");
-    if (!local || !fs::path(local).is_absolute()) throw std::runtime_error("Set LOCALAPPDATA or --state-dir");
-    return fs::path(local) / "Agent World";
+    const auto root = local && fs::path(local).is_absolute() ? fs::path(local) : windows_account_folder(true);
+    if (root.empty()) throw std::runtime_error("Set LOCALAPPDATA or --state-dir");
+    return root / "Agent World";
 #else
 #ifndef __APPLE__
     const auto state = std::getenv("XDG_STATE_HOME");
@@ -607,7 +675,7 @@ struct World::Storage {
         // Older consumers already drained events into agents. Preserve their
         // original timestamps, including short-lived sessions, once on upgrade.
         constexpr auto columns = "PRAGMA table_info(hook_receipts)";
-        if (has_column(columns, "observed_ms")) return;
+        if (has_column(columns, "project_key")) return;
         Transaction transaction(db, "BEGIN IMMEDIATE");
         if (!has_column(columns, "observed_ms")) {
             execute(db, R"sql(
@@ -616,6 +684,12 @@ struct World::Storage {
                     SELECT provider, max(last_event_ms) FROM agents
                     WHERE session_id NOT GLOB 'demo-*' GROUP BY provider;
             )sql");
+        }
+        if (!has_column(columns, "project_key")) {
+            // Never attribute old receipts by guessing from session history.
+            // Older consumers only update observed_ms, invalidating the pair.
+            execute(db, "ALTER TABLE hook_receipts ADD COLUMN project_key TEXT;"
+                        "ALTER TABLE hook_receipts ADD COLUMN target_ms INTEGER;");
         }
         transaction.commit();
     }
@@ -828,7 +902,7 @@ std::size_t World::drain() {
 
     Transaction transaction(db, "BEGIN IMMEDIATE");
     std::size_t drained = 0;
-    std::array<std::int64_t, 2> latest{};
+    std::array<const PendingEvent*, provider_count> latest{};
     for (const auto& item : events) {
         Statement remove(db, "DELETE FROM inbox WHERE seq = ?1");
         remove.bind(1, item.sequence);
@@ -836,18 +910,24 @@ std::size_t World::drain() {
         if (sqlite3_changes(db) == 0) continue;
         apply(db, item);
         const auto index = static_cast<std::size_t>(item.event.provider);
-        if (index < latest.size() && item.event.session_id.compare(0, 5, "demo-") != 0)
-            latest[index] = std::max(latest[index], item.event.observed_ms);
+        if (index < latest.size() && item.event.session_id.compare(0, 5, "demo-") != 0 &&
+            item.event.observed_ms > 0 && (!latest[index] || item.event.observed_ms >= latest[index]->event.observed_ms))
+            latest[index] = &item;
         ++drained;
     }
     // Sessions can start and end between viewer frames, or another consumer
     // may win the drain. Record proof of delivery inside the same transaction.
     for (std::size_t i = 0; i < latest.size(); ++i) {
         if (!latest[i]) continue;
-        Statement receipt(db, "INSERT INTO hook_receipts(provider, observed_ms) VALUES(?1,?2) "
-                              "ON CONFLICT(provider) DO UPDATE SET observed_ms=max(observed_ms,excluded.observed_ms)");
+        Statement receipt(db, R"sql(
+            INSERT INTO hook_receipts(provider, observed_ms, project_key, target_ms) VALUES(?1,?2,?3,?2)
+            ON CONFLICT(provider) DO UPDATE SET observed_ms=excluded.observed_ms,
+                project_key=excluded.project_key, target_ms=excluded.target_ms
+            WHERE excluded.observed_ms >= hook_receipts.observed_ms
+        )sql");
         receipt.bind(1, static_cast<int>(i));
-        receipt.bind(2, latest[i]);
+        receipt.bind(2, latest[i]->event.observed_ms);
+        receipt.bind(3, std::to_string(island_key(latest[i]->project)));
         receipt.step();
     }
     if (drained != 0) execute(db, "UPDATE world SET revision = revision + 1");
@@ -873,17 +953,33 @@ Snapshot World::read_snapshot(std::int64_t at_ms, std::optional<std::int64_t> si
     auto* db = storage_->db;
     Transaction transaction(db, "BEGIN");
     Snapshot snapshot{revision(), {}, {}};
+    std::array<std::string, provider_count> target_keys;
     if (since_revision) {
-        Statement receipt(db, "SELECT provider, observed_ms FROM hook_receipts");
+        Statement receipt(db, "SELECT provider, observed_ms, CASE WHEN observed_ms = target_ms "
+                              "THEN project_key ELSE '' END FROM hook_receipts");
         while (receipt.step()) {
             const auto index = static_cast<std::size_t>(receipt.number(0));
-            if (index < snapshot.hook_activity_ms.size()) snapshot.hook_activity_ms[index] = receipt.number(1);
+            if (index >= snapshot.hook_activity_ms.size()) continue;
+            snapshot.hook_activity_ms[index] = receipt.number(1);
+            target_keys[index] = receipt.text(2);
         }
     }
 
+    const bool has_targets = std::any_of(target_keys.begin(), target_keys.end(),
+        [](const auto& key) { return !key.empty(); });
     Statement projects(db, "SELECT root, first_seen_ms, last_seen_ms FROM projects ORDER BY root");
     while (projects.step()) {
         snapshot.projects.push_back({projects.text(0), projects.number(1), projects.number(2)});
+        if (has_targets) {
+            const auto& root = snapshot.projects.back().root;
+            const auto key = std::to_string(island_key(root));
+            for (std::size_t i=0; i<target_keys.size(); ++i) {
+                if (key != target_keys[i]) continue;
+                auto& target = snapshot.hook_targets[i];
+                if (target.root.empty()) target = {root, project_scope(root)};
+                else target.scope = ProjectScope::unknown; // ambiguous key
+            }
+        }
     }
 
     // A plain ORDER BY can make SQLite scan all historical sessions in

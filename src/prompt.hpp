@@ -61,6 +61,15 @@ public:
     }
 
     PromptDraft& draft() { return drafts_[key_]; }
+    // A new pairing may represent another person, even at the same address.
+    void forget_gateway_drafts() {
+        const auto remote = [](const Key& key) { return key.first.rfind("openclaw:",0) == 0; };
+        if (remote(key_)) leave();
+        for (auto it = drafts_.begin(); it != drafts_.end(); ) {
+            if (remote(it->first)) it = drafts_.erase(it);
+            else ++it;
+        }
+    }
     // An acknowledgement may arrive after navigation or further edits.
     void acknowledge(const std::string& id, const std::string& project, const std::string& sent) {
         const auto it = drafts_.find({id, project});

@@ -122,7 +122,8 @@ def native(stage, output, target, version):
 ROOT_FILES = {".gitattributes", ".gitignore", "CMakeLists.txt", "CONTRIBUTING.md", "LICENSE",
               "README.md", "QUICKSTART.md", "SECURITY.md", "THIRD_PARTY.md", "vcpkg.json",
               "Install Agent World.command", "install", "release", "script/hooks", ".github/CODEOWNERS", "tests/portable_voice/CMakeLists.txt",
-              "script/verify_mac.swift", "tests/test_windows_install.ps1"}
+              "script/verify_mac.swift", "tests/test_windows_install.ps1", *release.INTEGRATIONS,
+              "tests/openclaw_actions.mjs", "tests/openclaw_gateway.mjs", "tests/openclaw_observer.mjs"}
 SOURCE_TYPES = {
     ".github": {".yml", ".md", ".lock"}, "assets": {".md", ".json", ".txt"},
     "src": {".cpp", ".hpp", ".mm", ".in", ".desktop"}, "cmake": {".cmake"},

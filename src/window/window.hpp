@@ -7,6 +7,7 @@
 #include "setup/wizard.hpp"
 #include "typography.hpp"
 #include "window/feed.hpp"
+#include "window/gateway_panel.hpp"
 #include "window_layout.hpp"
 #include "world_scene.hpp"
 
@@ -36,7 +37,7 @@ enum class FrameMode { normal, live_resize };
 class Window {
 public:
     Window(const std::filesystem::path& dir, bool welcome)
-        : characters_(dir), settings_(dir), feed_(dir), styles_(dir), wizard_(dir, welcome) {}
+        : characters_(dir), settings_(dir), gateway_(dir,portraits_), feed_(dir), styles_(dir), wizard_(dir, welcome) {}
     void tick(FrameMode mode = FrameMode::normal);
 #ifdef AGENT_WORLD_SPARKLE
     bool ready_for_restart() const;
@@ -79,7 +80,8 @@ private:
     CharacterClient characters_;
     AvatarPortraits portraits_;
     IslandSettings settings_;
-    CharacterPanel panel_{portraits_,settings_.labels};
+    GatewayPanel gateway_;
+    CharacterPanel panel_{portraits_,settings_.labels,gateway_};
     WorldFeed feed_;
     Typography type_;
     WorldScene scene_;

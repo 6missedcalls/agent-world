@@ -135,12 +135,14 @@ class DistributionTests(unittest.TestCase):
                 mac.check_app(root, "1.2.3", key)
 
     def test_public_source_boundary(self):
-        for path in ("src/setup/service.cpp", "tests/test_setup.py", "install", ".github/workflows/release.yml",
+        for path in (*dist.release.INTEGRATIONS, "tests/openclaw_gateway.mjs", "tests/openclaw_actions.mjs",
+                     "tests/openclaw_observer.mjs", "src/setup/service.cpp", "tests/test_setup.py", "install", ".github/workflows/release.yml",
                      "script/agent-world.nsi", "script/hooks", "knowledge/operations/setup.md"):
             self.assertTrue(dist.public_file(path, "100644"))
         for private in ("website/dist/index.html", ".codex/agents/astra.toml"):
             self.assertFalse(dist.public_file(private, "100644"))
-        for path in ("private.key", "build/test.py", "src/../abc.cpp", "tests/fake.exe",
+        for path in ("integrations/openclaw/device.json", "integrations/node_modules/index.js",
+                     "tests/unreviewed.mjs", "private.key", "build/test.py", "src/../abc.cpp", "tests/fake.exe",
                      "test/.env", "script/secret.p12", "tmp/note.md", "assets/private.png", "src/name\n.cpp"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 dist.public_file(path, "100644")
